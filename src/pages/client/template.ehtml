@@ -260,40 +260,50 @@ function removeContact(state: ClientState, contact: Contact): void {
       Clients
     </a>
 
-    <header class="cluster is-lg justify-between items-end">
-      <div class="stack is-xs">
-        <p class="eyebrow">Client</p>
-        <div class="cluster is-sm">
-          <h1>{state.client.name}</h1>
-          <Badge e:if={isActive(state.client)} variant="success" dot>Active</Badge>
-          <Badge e:else variant="neutral">Archived</Badge>
+    <div class="stack is-sm">
+      <header class="cluster is-lg justify-between items-end">
+        <div class="stack is-xs">
+          <p class="eyebrow">Client</p>
+          <div class="cluster is-sm">
+            <h1>{state.client.name}</h1>
+            <Badge e:if={isActive(state.client)} variant="success" dot>Active</Badge>
+            <Badge e:else variant="neutral">Archived</Badge>
+          </div>
         </div>
-      </div>
 
-      <div class="cluster is-sm">
-        <Button onclick={() => openEdit(state)}>
-          <Icon name="pencil" />
-          Edit
-        </Button>
-        <Button
-          class="work-clients-client-toggle"
-          loading={state.changingStatus}
-          onclick={() => toggleStatus(state)}
-        >
-          {toggleLabel(state.client)}
-        </Button>
-      </div>
-    </header>
+        <div class="cluster is-sm">
+          <Button onclick={() => openEdit(state)}>
+            <Icon name="pencil" />
+            Edit
+          </Button>
+          <Button
+            class="work-clients-client-toggle"
+            loading={state.changingStatus}
+            onclick={() => toggleStatus(state)}
+          >
+            {toggleLabel(state.client)}
+          </Button>
+        </div>
+      </header>
 
-    <p class="work-clients-client-error" role="alert">{state.error}</p>
+      <p class="work-clients-client-error" role="alert">{state.error}</p>
+    </div>
 
     <div class="stat-cards">
-      <StatCard label="Owes" value={amount(data, data.amounts.owedCents)} note="On invoices not yet paid" />
-      <StatCard label="Unbilled" value={amount(data, data.amounts.unbilledCents)} note="Work not yet on an invoice" />
+      <StatCard
+        label="Owes"
+        value={amount(data, data.amounts.owedCents)}
+        note="On invoices not yet paid"
+      />
+      <StatCard
+        label="Unbilled"
+        value={amount(data, data.amounts.unbilledCents)}
+        note="Work not yet on an invoice"
+      />
       <StatCard
         label="Hourly rate"
         value={formatRate(state.client.defaultRateCents, data.currency)}
-        note="When a task and its project set none"
+        note="The client's default rate"
       />
       <StatCard
         label="Payment terms"
@@ -347,7 +357,11 @@ function removeContact(state: ClientState, contact: Contact): void {
                 <TableCell>{contact.phone ?? ""}</TableCell>
                 <TableCell align="end">
                   <span class="cluster is-xs justify-end">
-                    <Button variant="ghost" size="sm" onclick={() => openEditContact(state, contact)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onclick={() => openEditContact(state, contact)}
+                    >
                       Edit
                     </Button>
                     <Button variant="ghost" size="sm" onclick={() => removeContact(state, contact)}>
@@ -367,7 +381,13 @@ function removeContact(state: ClientState, contact: Contact): void {
 
     <section e:for={section of sectionViews(data.sections)} class="work-clients-client-section">
       <Card title={section.title}>
-        <ButtonLink e:if={section.href !== ""} slot="action" variant="link" size="sm" href={section.href}>
+        <ButtonLink
+          e:if={section.href !== ""}
+          slot="action"
+          variant="link"
+          size="sm"
+          href={section.href}
+        >
           {section.hrefLabel}
         </ButtonLink>
         <CardContent>
@@ -410,7 +430,12 @@ function removeContact(state: ClientState, contact: Contact): void {
         </Field>
 
         <Field label="Email" errors={state.contactForm.errors.email ?? []}>
-          <Input name="email" type="email" value={state.contactForm.email} placeholder="ana@example.com" />
+          <Input
+            name="email"
+            type="email"
+            value={state.contactForm.email}
+            placeholder="ana@example.com"
+          />
         </Field>
 
         <Field label="Phone">

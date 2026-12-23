@@ -104,6 +104,14 @@ function amount(data: ClientsData, cents: number): string {
   return formatMoney(cents, data.currency);
 }
 
+function rate(data: ClientsData, client: Client): string {
+  return formatRate(client.defaultRateCents, data.currency);
+}
+
+function total(data: ClientsData): ClientAmounts {
+  return totalAmounts(data.amounts);
+}
+
 function isActive(client: Client): boolean {
   return client.status === ClientStatus.Active;
 }
@@ -180,10 +188,12 @@ function openAdd(form: ClientFormState): void {
         <tbody>
           <tr e:for={row of rows(data)}>
             <TableCell>
-              <a class="link-action" href={clientUrl(row.client.id, data.path)}>{row.client.name}</a>
+              <a class="link-action" href={clientUrl(row.client.id, data.path)}>
+                {row.client.name}
+              </a>
             </TableCell>
             <TableCell>{place(row.client)}</TableCell>
-            <TableCell align="end">{formatRate(row.client.defaultRateCents, data.currency)}</TableCell>
+            <TableCell align="end">{rate(data, row.client)}</TableCell>
             <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
             <TableCell align="end">{amount(data, row.amounts.unbilledCents)}</TableCell>
             <TableCell align="end">{amount(data, row.amounts.owedCents)}</TableCell>
@@ -196,8 +206,8 @@ function openAdd(form: ClientFormState): void {
         <tfoot>
           <tr class="work-clients-clients-total">
             <TableHead scope="row" colspan={4}>Total</TableHead>
-            <TableCell align="end">{amount(data, totalAmounts(data.amounts).unbilledCents)}</TableCell>
-            <TableCell align="end">{amount(data, totalAmounts(data.amounts).owedCents)}</TableCell>
+            <TableCell align="end">{amount(data, total(data).unbilledCents)}</TableCell>
+            <TableCell align="end">{amount(data, total(data).owedCents)}</TableCell>
             <TableCell></TableCell>
           </tr>
         </tfoot>

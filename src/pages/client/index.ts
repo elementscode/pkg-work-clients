@@ -1,7 +1,13 @@
 import { Request, Response } from "@elements/app";
 import { authorize, workClientsOptions } from "../../configure";
 import { Client, ClientAmounts, ClientSection, Contact, WorkClientsAction } from "../../models";
-import { amountsForClient, findClient, hasAmounts, listContacts, sectionsFor } from "../../services";
+import {
+  amountsForClient,
+  findClient,
+  hasAmounts,
+  listContacts,
+  sectionsFor,
+} from "../../services";
 
 /** What the page of one client shows. */
 export interface ClientData {
