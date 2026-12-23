@@ -297,21 +297,18 @@ function removeContact(state: ClientState, contact: Contact): void {
       <p class="work-clients-client-error" role="alert">{state.error}</p>
     </div>
 
-    <div class="stat-cards">
+    <div e:if={data.canReadAmounts} class="stat-cards">
       <StatCard
-        e:if={data.canReadAmounts}
         label="Owes"
         value={owed(data)}
         note="On invoices not yet paid"
       />
       <StatCard
-        e:if={data.canReadAmounts}
         label="Unbilled"
         value={unbilled(data)}
         note="Work not yet on an invoice"
       />
       <StatCard
-        e:if={data.canReadAmounts}
         label="Hourly rate"
         value={formatRate(state.client.defaultRateCents, data.currency)}
         note="The client's default rate"

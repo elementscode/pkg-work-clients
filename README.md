@@ -100,7 +100,7 @@ unbilled work. When the hook throws a `ForbiddenError` for it, the page still
 loads, and its data holds no rate and no amount: each client's
 `defaultRateCents` is 0, `amounts` is empty (or `null` on the client page),
 the `amounts` hook is not called, and `canReadAmounts` is `false`, so the
-templates draw no rate, unbilled or owes column or card. Each `load` asks for
+templates draw no rate, unbilled or owes column and none of the client page's four cards. Each `load` asks for
 `Manage` the same way and returns `canManage`, and the templates leave out the
 buttons that add or change a client or a contact when it is `false`. The
 package waits for a promise the hook returns before it decides. A person who
