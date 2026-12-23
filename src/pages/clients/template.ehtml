@@ -3,9 +3,13 @@ import type { ClientsData } from "./index";
 import { redirect } from "@elements/app";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
-import { Empty, EmptyContent } from "@elements/ui/empty";
 import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ToolbarForm } from "@elements/ui/toolbar";
 import { ClientFormState, blankClientForm } from "../../forms";
 import {
   Client,
@@ -19,20 +23,11 @@ import {
   formatMoney,
   formatRate,
   termsLabel,
-  totalAmounts,
 } from "../../models";
 import { ClientForm } from "../../templates/client-form";
 
 /* Shown where a client has no value: no city, or no row from the app's amounts hook. */
 const NONE = "–";
-
-/** One link of the filter above the table. */
-interface FilterLink {
-  id: ClientFilter;
-  label: string;
-  href: string;
-  current: boolean;
-}
 
 /** One row of the table: a client and its amounts, null when the app gave none. */
 interface ClientRow {
@@ -41,40 +36,16 @@ interface ClientRow {
   amounts: ClientAmounts | null;
 }
 
-const FILTERS: [ClientFilter, string][] = [
-  [ClientFilter.Active, "Active"],
-  [ClientFilter.Archived, "Archived"],
-  [ClientFilter.All, "All"],
+/* The choices of the status select. The values are what ?status= takes. */
+const FILTERS = [
+  { value: ClientFilter.Active, label: "Active" },
+  { value: ClientFilter.Archived, label: "Archived" },
+  { value: ClientFilter.All, label: "All" },
 ];
-
-function filterLinks(data: ClientsData): FilterLink[] {
-  return FILTERS.map(([filter, label]) => ({
-    id: filter,
-    label,
-    href: clientsUrl(filter, data.path),
-    current: filter === data.filter,
-  }));
-}
-
-function linkVariant(link: FilterLink): "secondary" | "ghost" {
-  if (link.current) {
-    return "secondary";
-  }
-
-  return "ghost";
-}
-
-function currentPage(link: FilterLink): "page" | undefined {
-  if (link.current) {
-    return "page";
-  }
-
-  return undefined;
-}
 
 /* "3 active clients", "1 archived client", "4 clients". */
 function countLabel(data: ClientsData): string {
-  const count = data.clients.length;
+  const count = data.total;
   const noun = count === 1 ? "client" : "clients";
 
   if (data.filter === ClientFilter.All) {
@@ -116,16 +87,6 @@ function rate(data: ClientsData, client: Client): string {
   return formatRate(client.defaultRateCents, data.currency);
 }
 
-/* The sum of the amounts the app gave. Null when it gave none, so the
-   totals row shows a dash and not $0.00. */
-function total(data: ClientsData): ClientAmounts | null {
-  if (data.amounts.length === 0) {
-    return null;
-  }
-
-  return totalAmounts(data.amounts);
-}
-
 function isActive(client: Client): boolean {
   return client.status === ClientStatus.Active;
 }
@@ -152,94 +113,100 @@ function openAdd(form: ClientFormState): void {
 }
 
 /**
- * The clients of the business: a filter by status, a table with each
- * client's rate, terms, unbilled work and what it owes, a row of totals, and
- * a dialog that adds a client. data is what load() returns.
+ * The clients of the business: a search by name and a filter by status, one
+ * page of a table with each client's rate, terms, unbilled work and what it
+ * owes, a row of totals for every client the search and the filter match,
+ * and a dialog that adds a client. The search, the status and the page are
+ * in the address, and the server reads each page. data is what load()
+ * returns.
  */
 <Clients (
   data: ClientsData,
   private form: ClientFormState = blankClientForm(),
 )>
   <div class="work-clients-clients stack is-xl">
-    <header class="cluster is-lg justify-between items-end">
-      <div class="stack is-xs">
-        <p class="eyebrow">Work</p>
-        <h1>Clients</h1>
-        <p class="lede">{countLabel(data)}</p>
-      </div>
-
-      <Button e:if={data.canManage} variant="primary" onclick={() => openAdd(form)}>
+    <PageHeader label="Work" title={data.title}>
+      <Button e:if={data.canManage} slot="actions" variant="primary" onclick={() => openAdd(form)}>
         <Icon name="plus" />
         Add client
       </Button>
-    </header>
+    </PageHeader>
 
-    <nav class="cluster is-xs" aria-label="Clients by status">
-      <ButtonLink
-        e:for={link of filterLinks(data)}
-        href={link.href}
-        variant={linkVariant(link)}
-        size="sm"
-        aria-current={currentPage(link)}
-      >
-        {link.label}
-      </ButtonLink>
-    </nav>
-
-    <Table e:if={data.clients.length > 0} label="Clients">
-      <table>
-        <thead>
-          <tr>
-            <TableHead>Client</TableHead>
-            <TableHead>City</TableHead>
-            <TableHead e:if={data.canReadAmounts} align="end">Hourly rate</TableHead>
-            <TableHead>Terms</TableHead>
-            <TableHead e:if={data.canReadAmounts} align="end">Unbilled</TableHead>
-            <TableHead e:if={data.canReadAmounts} align="end">Owes</TableHead>
-            <TableHead>Status</TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <tr e:for={row of rows(data)}>
-            <TableCell>
-              <a class="link-action" href={clientUrl(row.client.id, data.path)}>
-                {row.client.name}
-              </a>
-            </TableCell>
-            <TableCell>{place(row.client)}</TableCell>
-            <TableCell e:if={data.canReadAmounts} align="end">{rate(data, row.client)}</TableCell>
-            <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
-            <TableCell e:if={data.canReadAmounts} align="end">{unbilled(data, row.amounts)}</TableCell>
-            <TableCell e:if={data.canReadAmounts} align="end">{owed(data, row.amounts)}</TableCell>
-            <TableCell>
-              <Badge e:if={isActive(row.client)} variant="success" dot>Active</Badge>
-              <Badge e:else variant="neutral">Archived</Badge>
-            </TableCell>
-          </tr>
-        </tbody>
-        <tfoot e:if={data.canReadAmounts}>
-          <tr class="work-clients-clients-total">
-            <TableHead scope="row" colspan={4}>Total</TableHead>
-            <TableCell align="end">{unbilled(data, total(data))}</TableCell>
-            <TableCell align="end">{owed(data, total(data))}</TableCell>
-            <TableCell></TableCell>
-          </tr>
-        </tfoot>
-      </table>
-    </Table>
-
-    <Empty
-      e:else
-      variant="outline"
-      class="flex-none"
-      title={emptyTitle(data)}
-      description={emptyDescription(data)}
+    <TableFrame
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => clientsUrl(data.filter, data.path, data.query, page)}
+      filtered={data.query !== ""}
+      emptyTitle={emptyTitle(data)}
+      emptyDescription={emptyDescription(data)}
+      filteredTitle="No clients match"
+      filteredDescription="Search for another name, or choose another status."
     >
-      <Icon slot="icon" name="user" />
-      <EmptyContent>
-        <Button e:if={data.canManage} variant="primary" onclick={() => openAdd(form)}>Add client</Button>
-      </EmptyContent>
-    </Empty>
+      <ToolbarForm slot="toolbar" action={data.path} label="Filter clients" summary={countLabel(data)}>
+        <Input
+          slot="search"
+          type="search"
+          name="q"
+          value={data.query}
+          placeholder="Search clients"
+          aria-label="Search clients"
+        />
+        <NativeSelect name="status" value={data.filter} options={FILTERS} aria-label="Status" />
+        <Button slot="actions" type="submit">Filter</Button>
+      </ToolbarForm>
+
+      <Table label="Clients">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Client</TableHead>
+              <TableHead>City</TableHead>
+              <TableHead e:if={data.canReadAmounts} align="end">Hourly rate</TableHead>
+              <TableHead>Terms</TableHead>
+              <TableHead e:if={data.canReadAmounts} align="end">Unbilled</TableHead>
+              <TableHead e:if={data.canReadAmounts} align="end">Owes</TableHead>
+              <TableHead>Status</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={row of rows(data)}>
+              <TableCell>
+                <a class="link-action" href={clientUrl(row.client.id, data.path)}>
+                  {row.client.name}
+                </a>
+              </TableCell>
+              <TableCell>{place(row.client)}</TableCell>
+              <TableCell e:if={data.canReadAmounts} align="end">{rate(data, row.client)}</TableCell>
+              <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
+              <TableCell e:if={data.canReadAmounts} align="end">{unbilled(data, row.amounts)}</TableCell>
+              <TableCell e:if={data.canReadAmounts} align="end">{owed(data, row.amounts)}</TableCell>
+              <TableCell>
+                <Badge e:if={isActive(row.client)} variant="success" dot>Active</Badge>
+                <Badge e:else variant="neutral">Archived</Badge>
+              </TableCell>
+            </tr>
+          </tbody>
+          <tfoot e:if={data.canReadAmounts}>
+            <tr class="work-clients-clients-total">
+              <TableHead scope="row" colspan={4}>Total</TableHead>
+              <TableCell align="end">{unbilled(data, data.totals)}</TableCell>
+              <TableCell align="end">{owed(data, data.totals)}</TableCell>
+              <TableCell></TableCell>
+            </tr>
+          </tfoot>
+        </table>
+      </Table>
+
+      <Button
+        e:if={data.canManage && data.query === ""}
+        slot="empty"
+        variant="primary"
+        onclick={() => openAdd(form)}
+      >
+        Add client
+      </Button>
+    </TableFrame>
 
     <ClientForm {form} onSaved={(client) => redirect(clientUrl(client.id, data.path))} />
   </div>

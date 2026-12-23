@@ -62,7 +62,7 @@ interface WorkClientsHooks {
 | Hook | When the package calls it |
 |---|---|
 | `authorize` | First in each page's `load` and in each `@rpc` function, with the action the function performs. The hook must return `true` to allow the action. The package waits for a promise the hook returns, and throws a `ForbiddenError` for any other answer: `false`, nothing, or no hook. The hook may also throw to refuse, such as an `AuthError` that sends a signed-out person to sign in, and the package throws that error on unchanged. |
-| `amounts` | In each page's `load`. With no argument it returns one row for each client. With a `clientId` it returns that client's one row. For a client with no row, both pages show a dash for Unbilled and Owes, and the clients page leaves that client out of the totals. A hook can return `[]` for a person who may not see money, and every amount is then a dash. A row with 0 shows `$0.00`. With no hook, every amount is a dash. |
+| `amounts` | In each page's `load`, once. With no argument it returns one row for each client. With a `clientId` it returns that client's one row. For a client with no row, both pages show a dash for Unbilled and Owes, and the clients page leaves that client out of the totals. A hook can return `[]` for a person who may not see money, and every amount is then a dash. A row with 0 shows `$0.00`. With no hook, every amount is a dash. |
 | `sections` | In the client page's `load`, with the client. It returns the cards the page shows after the contacts, in order. |
 | `onSaved` | After `saveClient`, `archiveClient` and `restoreClient` write a client, inside the same `db.tx()`, with the written row. A throw in the hook rolls the write back. |
 
@@ -87,6 +87,9 @@ The page draws each section as a card with a table. The first cell of a row
 that has an `href` is a link to it. The package uses a section's hrefs as
 given and does not put `path` before them.
 
+The package waits for every hook. A hook can be an `async` function that
+reads the app's database.
+
 ## Actions
 
 | `WorkClientsAction` | Functions it guards |
@@ -108,8 +111,8 @@ may `Manage` sets a client's rate in the form, so give `ReadAmounts` to every
 role that has `Manage`. An app's `sections` hook decides for itself which
 sections a person sees.
 
-`listClients`, `findClient`, `findClientByUserId`, `listContacts`,
-`clientRateCents` and `clientOptions` do not call `authorize`. An app calls
+`listClients`, `listClientsPage`, `findClient`, `findClientByUserId`,
+`listContacts`, `clientRateCents` and `clientOptions` do not call `authorize`. An app calls
 them from its hooks and its jobs, where no person is signed in.
 
 ## Functions
@@ -125,6 +128,7 @@ Each function is exported from `@elements/work-clients`. The first five are
 | `saveContact(input: NewContact): Contact` | Adds a contact to a client, or with `input.id`, changes that contact. A contact saved with `isPrimary: true` becomes the client's one primary contact in the same database transaction. |
 | `deleteContact(id: string): void` | Deletes a contact. |
 | `listClients(filter?: { status?: ClientStatus }): Client[]` | The clients by name, all of them or those with one status. |
+| `listClientsPage(filter: { status?: ClientStatus; query?: string }, limit: number, offset: number): { clients: Client[]; total: number }` | One page of the clients by name: those with the status whose name holds `query`, whatever its capitals. `total` is the count of every client the filter matches. |
 | `findClient(id: string): Client` | The client with the id. It throws a `NotFoundError` when no client has it. |
 | `findClientByUserId(userId: string): Client \| null` | The client the user signs in as, or null. |
 | `listContacts(clientId: string): Contact[]` | The client's contacts, the primary contact first, then by name. |
@@ -142,7 +146,8 @@ functions, which also run in the browser.
 | `formatRate(cents, currency?): string` | `"$150.00/hr"`. |
 | `termsLabel(days): string` | `"Net 30"`, and `"Due on receipt"` for 0. |
 | `clientUrl(id, path?): string` | The path of one client's page. |
-| `clientsUrl(filter, path?): string` | The path of the clients page with a filter. |
+| `clientsUrl(filter, path?, query?, page?): string` | The path of the clients page with a filter, a search and a page: `/clients?status=all&q=north&page=3`. |
+| `pageNumber(value): number`, `lastPage(total, pageSize): number` | The page a `?page=` value names, and the number of the last page of a list. |
 | `findAmounts(amounts, clientId): ClientAmounts \| null` | One client's row, or null when the list has none for the client. |
 | `amountsOf(amounts, clientId): ClientAmounts` | One client's row, or amounts of 0. |
 | `totalAmounts(amounts): ClientAmounts` | The sum of every row. |
@@ -159,20 +164,34 @@ page around it.
 
 | Folder | Tag | Data type | Route path | Menu label | Icon | What `load` checks and reads |
 |---|---|---|---|---|---|---|
-| `clients` | `<Clients>` | `ClientsData` | `/clients` | Clients | `user` | `authorize(Read)`. It reads `?status=` from the query: `active` (the default), `archived` or `all`. |
+| `clients` | `<Clients>` | `ClientsData` | `/clients` | Clients | `user` | `authorize(Read)`. It reads `?status=` from the query (`active`, the default, `archived` or `all`), `?q=` (text a client's name holds) and `?page=`. |
 | `client` | `<Client>` | `ClientData` | `/clients/:id` | none | none | `authorize(Read)`. It reads `req.params.id` and throws a `NotFoundError` when no client has the id. |
 
-The clients page lists each client with its city, hourly rate, terms,
-unbilled work, what it owes and its status, and totals the two amounts.
-`ClientsData.amounts` holds the hook's row for each listed client that has
-one, and `ClientData.amounts` is the client's row or null. The
+Each page's heading is `data.title`: "Clients" on the clients page and the
+client's name on the client page. An app that names the page differently in
+its menu sets `data.title` to the menu's label before it renders the template.
+
+The clients page reads one page of 50 clients from the database, by name. A
+page number past the last page shows the last page. The search, the status
+and the page are in the URL. The table lists each client with its city,
+hourly rate, terms, unbilled work, what it owes and its status.
+`ClientsData.amounts` holds the hook's row for each client on the page that
+has one. `ClientsData.totals` is the sum of the hook's rows for every client
+the status and the search match, on every page together, and the last row of
+the table shows it. `ClientData.amounts` is the client's row or null. The
 Add client button opens a dialog, and a saved client opens on its own page.
 
-The client page shows the client's name and status with Edit and Archive,
-four figures (Owes, Unbilled, Hourly rate, Payment terms), the billing
-details, the contacts with add, edit and remove, and then each card the
-`sections` hook returned. The template has a default slot, which the page
-draws after the sections.
+The client page shows the client's name and status with a link back to the
+clients page, Edit and Archive, four figures (Owes, Unbilled, Hourly rate,
+Payment terms), the billing email and address, the contacts with add, edit
+and remove, and then each card the `sections` hook returned. The template has
+a default slot, which the page draws after the sections.
+
+The pages are built from the `@elements/ui` page templates: `PageHeader`,
+`TableFrame` with a `ToolbarForm`, `DetailList`, and `FormSection` with
+`FormRow` in the two dialogs. Each stylesheet starts with the layer order of
+`@elements/ui`, so the app's page can import its own stylesheet before or
+after the package's template.
 
 `@elements/work-clients/templates/client-facts` exports
 `<ClientFacts client={client} />`: the client's name, address lines and

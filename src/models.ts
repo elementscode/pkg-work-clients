@@ -249,9 +249,39 @@ export function clientUrl(id: string, path: string = "/clients"): string {
   return `${path}/${id}`;
 }
 
-/** The clients page listing the clients of a filter. */
-export function clientsUrl(filter: ClientFilter, path: string = "/clients"): string {
-  return `${path}?status=${filter}`;
+/**
+ * The clients page listing the clients of a filter. With a query, only the
+ * clients whose name holds it. With a page after the first, that page.
+ */
+export function clientsUrl(
+  filter: ClientFilter,
+  path: string = "/clients",
+  query: string = "",
+  page: number = 1,
+): string {
+  const params = new URLSearchParams({ status: filter });
+
+  if (query !== "") {
+    params.set("q", query);
+  }
+
+  if (page > 1) {
+    params.set("page", String(page));
+  }
+
+  return `${path}?${params.toString()}`;
+}
+
+/** The page a ?page= value names, counted from 1. Page 1 when it names none. */
+export function pageNumber(value: unknown): number {
+  const given = typeof value === "string" ? Math.trunc(Number(value)) : 1;
+
+  return Number.isSafeInteger(given) && given >= 1 ? given : 1;
+}
+
+/** The number of the last page of a list of total rows, at least 1. */
+export function lastPage(total: number, pageSize: number): number {
+  return Math.max(Math.ceil(total / pageSize), 1);
 }
 
 /** What every client in a list owes and has unbilled, added up. */

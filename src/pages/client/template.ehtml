@@ -5,13 +5,17 @@ import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
 import { Checkbox } from "@elements/ui/checkbox";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
 import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { Field } from "@elements/ui/field";
+import { FormRow, FormSection } from "@elements/ui/form-section";
 import { Icon } from "@elements/ui/icon";
 import { Input } from "@elements/ui/input";
 import { Label } from "@elements/ui/label";
+import { PageHeader } from "@elements/ui/page-header";
 import { StatCard } from "@elements/ui/stat-card";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
 import {
   ClientFormState,
   ContactFormState,
@@ -33,7 +37,6 @@ import {
   withContact,
 } from "../../models";
 import { archiveClient, deleteContact, restoreClient, saveContact } from "../../services";
-import { ClientFacts } from "../../templates/client-facts";
 import { ClientForm } from "../../templates/client-form";
 
 /* Shown in place of an amount when the app's amounts hook gave no row for the client. */
@@ -147,8 +150,38 @@ function unbilled(data: ClientData): string {
   return formatMoney(data.amounts.unbilledCents, data.currency);
 }
 
-function hasBillingDetails(client: ClientRow): boolean {
-  return client.billingEmail !== null || addressLines(client).length > 0;
+/** One line of the address, with an id an e:for keys it by. */
+interface AddressLine {
+  id: number;
+  text: string;
+}
+
+function addressOf(client: ClientRow): AddressLine[] {
+  return addressLines(client).map((text, id) => ({ id, text }));
+}
+
+function hasAddress(client: ClientRow): boolean {
+  return addressLines(client).length > 0;
+}
+
+/* The link that writes to an email address. Empty for a client with none. */
+function mailto(email: string | null): string {
+  if (email === null) {
+    return "";
+  }
+
+  return `mailto:${email}`;
+}
+
+/* What a table's frame takes as its total. A frame given 0 draws its empty
+   state, and a frame given no total draws the table with no footer, as a
+   short list that is not paged has. */
+function emptyTotal(rows: number): number | undefined {
+  if (rows === 0) {
+    return 0;
+  }
+
+  return undefined;
 }
 
 function contactCount(contacts: Contact[]): string {
@@ -263,36 +296,25 @@ function removeContact(state: ClientState, contact: Contact): void {
   },
 )>
   <div class="work-clients-client stack is-xl">
-    <a class="link-muted row is-sm" href={data.path}>
-      <Icon name="arrow-left" />
-      Clients
-    </a>
-
     <div class="stack is-sm">
-      <header class="cluster is-lg justify-between items-end">
-        <div class="stack is-xs">
-          <p class="eyebrow">Client</p>
-          <div class="cluster is-sm">
-            <h1>{state.client.name}</h1>
-            <Badge e:if={isActive(state.client)} variant="success" dot>Active</Badge>
-            <Badge e:else variant="neutral">Archived</Badge>
-          </div>
-        </div>
+      <PageHeader label="Client" title={state.client.name} backHref={data.path} backText="Clients">
+        <Badge e:if={isActive(state.client)} slot="badge" variant="success" dot>Active</Badge>
+        <Badge e:else slot="badge" variant="neutral">Archived</Badge>
 
-        <div e:if={data.canManage} class="cluster is-sm">
-          <Button onclick={() => openEdit(state)}>
-            <Icon name="pencil" />
-            Edit
-          </Button>
-          <Button
-            class="work-clients-client-toggle"
-            loading={state.changingStatus}
-            onclick={() => toggleStatus(state)}
-          >
-            {toggleLabel(state.client)}
-          </Button>
-        </div>
-      </header>
+        <Button e:if={data.canManage} slot="actions" onclick={() => openEdit(state)}>
+          <Icon name="pencil" />
+          Edit
+        </Button>
+        <Button
+          e:if={data.canManage}
+          slot="actions"
+          class="work-clients-client-toggle"
+          loading={state.changingStatus}
+          onclick={() => toggleStatus(state)}
+        >
+          {toggleLabel(state.client)}
+        </Button>
+      </PageHeader>
 
       <p class="work-clients-client-error" role="alert">{state.error}</p>
     </div>
@@ -322,105 +344,109 @@ function removeContact(state: ClientState, contact: Contact): void {
 
     <Card title="Billing details" description="Printed at the head of an invoice.">
       <CardContent>
-        <div class="stack is-sm">
-          <ClientFacts client={state.client} />
-          <p e:if={!hasBillingDetails(state.client)} class="work-clients-client-none">
-            No billing email or address yet. Edit the client to add them.
-          </p>
-        </div>
+        <DetailList columns={2}>
+          <DetailItem
+            label="Billing email"
+            value={state.client.billingEmail}
+            href={mailto(state.client.billingEmail)}
+            unknownLabel="No billing email"
+          />
+          <DetailItem e:if={hasAddress(state.client)} label="Address">
+            <address class="work-clients-client-address">
+              <span e:for={line of addressOf(state.client)}>{line.text}</span>
+            </address>
+          </DetailItem>
+          <DetailItem e:else label="Address" value={null} unknownLabel="No address" />
+        </DetailList>
       </CardContent>
     </Card>
 
-    <Card title="Contacts" description={contactCount(state.contacts)}>
-      <Button e:if={data.canManage} slot="action" size="sm" onclick={() => openAddContact(state)}>
+    <TableFrame
+      title="Contacts"
+      description={contactCount(state.contacts)}
+      total={emptyTotal(state.contacts.length)}
+      emptyTitle="No contacts yet"
+      emptyDescription="Add the person you send invoices to."
+    >
+      <Button e:if={data.canManage} slot="actions" size="sm" onclick={() => openAddContact(state)}>
         <Icon name="plus" />
         Add contact
       </Button>
-      <CardContent>
-        <Table e:if={state.contacts.length > 0} label="Contacts">
-          <table>
-            <thead>
-              <tr>
-                <TableHead>Name</TableHead>
-                <TableHead>Title</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead align="end">
-                  <span class="sr-only">Change</span>
-                </TableHead>
-              </tr>
-            </thead>
-            <tbody>
-              <tr e:for={contact of state.contacts}>
-                <TableCell>
-                  <span class="cluster is-xs">
-                    {contact.name}
-                    <Badge e:if={contact.isPrimary} variant="info">Primary</Badge>
-                  </span>
-                </TableCell>
-                <TableCell>{contact.title ?? ""}</TableCell>
-                <TableCell>
-                  <a e:if={contact.email} href={`mailto:${contact.email}`}>{contact.email}</a>
-                </TableCell>
-                <TableCell>{contact.phone ?? ""}</TableCell>
-                <TableCell align="end">
-                  <span e:if={data.canManage} class="cluster is-xs justify-end">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onclick={() => openEditContact(state, contact)}
-                    >
-                      Edit
-                    </Button>
-                    <Button variant="ghost" size="sm" onclick={() => removeContact(state, contact)}>
-                      Remove
-                    </Button>
-                  </span>
-                </TableCell>
-              </tr>
-            </tbody>
-          </table>
-        </Table>
-        <p e:else class="work-clients-client-none">
-          No contacts yet. Add the person you send invoices to.
-        </p>
-      </CardContent>
-    </Card>
+
+      <Table label="Contacts">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Name</TableHead>
+              <TableHead>Title</TableHead>
+              <TableHead>Email</TableHead>
+              <TableHead>Phone</TableHead>
+              <TableHead align="end">
+                <span class="sr-only">Change</span>
+              </TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={contact of state.contacts}>
+              <TableCell>
+                <span class="cluster is-xs">
+                  {contact.name}
+                  <Badge e:if={contact.isPrimary} variant="info">Primary</Badge>
+                </span>
+              </TableCell>
+              <TableCell>{contact.title ?? ""}</TableCell>
+              <TableCell>
+                <a e:if={contact.email} href={`mailto:${contact.email}`}>{contact.email}</a>
+              </TableCell>
+              <TableCell>{contact.phone ?? ""}</TableCell>
+              <TableCell align="end">
+                <span e:if={data.canManage} class="cluster is-xs justify-end">
+                  <Button variant="ghost" size="sm" onclick={() => openEditContact(state, contact)}>
+                    Edit
+                  </Button>
+                  <Button variant="ghost" size="sm" onclick={() => removeContact(state, contact)}>
+                    Remove
+                  </Button>
+                </span>
+              </TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
 
     <section e:for={section of sectionViews(data.sections)} class="work-clients-client-section">
-      <Card title={section.title}>
+      <TableFrame title={section.title} total={emptyTotal(section.rows.length)} emptyTitle={section.empty}>
         <ButtonLink
           e:if={section.href !== ""}
-          slot="action"
+          slot="actions"
           variant="link"
           size="sm"
           href={section.href}
         >
           {section.hrefLabel}
         </ButtonLink>
-        <CardContent>
-          <Table e:if={section.rows.length > 0} label={section.title}>
-            <table>
-              <thead>
-                <tr>
-                  <TableHead e:for={column of section.columns} align={column.align}>
-                    {column.label}
-                  </TableHead>
-                </tr>
-              </thead>
-              <tbody>
-                <tr e:for={row of section.rows}>
-                  <TableCell e:for={cell of row.cells} align={cell.align}>
-                    <a e:if={cell.href !== ""} class="link-action" href={cell.href}>{cell.text}</a>
-                    <span e:else>{cell.text}</span>
-                  </TableCell>
-                </tr>
-              </tbody>
-            </table>
-          </Table>
-          <p e:else class="work-clients-client-none">{section.empty}</p>
-        </CardContent>
-      </Card>
+
+        <Table label={section.title}>
+          <table>
+            <thead>
+              <tr>
+                <TableHead e:for={column of section.columns} align={column.align}>
+                  {column.label}
+                </TableHead>
+              </tr>
+            </thead>
+            <tbody>
+              <tr e:for={row of section.rows}>
+                <TableCell e:for={cell of row.cells} align={cell.align}>
+                  <a e:if={cell.href !== ""} class="link-action" href={cell.href}>{cell.text}</a>
+                  <span e:else>{cell.text}</span>
+                </TableCell>
+              </tr>
+            </tbody>
+          </table>
+        </Table>
+      </TableFrame>
     </section>
 
     <slot/>
@@ -429,31 +455,35 @@ function removeContact(state: ClientState, contact: Contact): void {
 
     <Dialog open={state.contactForm.open} title={contactTitle(state.contactForm)}>
       <form class="stack is-sm" onsubmit={() => saveContactForm(state)}>
-        <Field label="Name" errors={state.contactForm.errors.name ?? []}>
-          <Input name="name" value={state.contactForm.name} placeholder="Ana Ruiz" required />
-        </Field>
+        <FormSection>
+          <Field label="Name" errors={state.contactForm.errors.name ?? []}>
+            <Input name="name" value={state.contactForm.name} placeholder="Ana Ruiz" required />
+          </Field>
 
-        <Field label="Title">
-          <Input name="title" value={state.contactForm.title} placeholder="Operations manager" />
-        </Field>
+          <Field label="Title">
+            <Input name="title" value={state.contactForm.title} placeholder="Operations manager" />
+          </Field>
 
-        <Field label="Email" errors={state.contactForm.errors.email ?? []}>
-          <Input
-            name="email"
-            type="email"
-            value={state.contactForm.email}
-            placeholder="ana@example.com"
-          />
-        </Field>
+          <FormRow>
+            <Field label="Email" errors={state.contactForm.errors.email ?? []}>
+              <Input
+                name="email"
+                type="email"
+                value={state.contactForm.email}
+                placeholder="ana@example.com"
+              />
+            </Field>
 
-        <Field label="Phone">
-          <Input name="phone" type="tel" value={state.contactForm.phone} />
-        </Field>
+            <Field label="Phone">
+              <Input name="phone" type="tel" value={state.contactForm.phone} />
+            </Field>
+          </FormRow>
 
-        <Label>
-          <Checkbox name="isPrimary" checked={state.contactForm.isPrimary} />
-          Primary contact
-        </Label>
+          <Label>
+            <Checkbox name="isPrimary" checked={state.contactForm.isPrimary} />
+            Primary contact
+          </Label>
+        </FormSection>
 
         <p class="work-clients-client-error" role="alert">{state.contactForm.error}</p>
 

@@ -33,7 +33,7 @@ import {
 } from "./models";
 import clientLoad from "./pages/client";
 import { Client } from "./pages/client/template";
-import clientsLoad, { parseFilter } from "./pages/clients";
+import clientsLoad, { CLIENTS_PAGE_SIZE, parseFilter } from "./pages/clients";
 import { Clients } from "./pages/clients/template";
 import { archiveClient, saveClient, saveContact } from "./services";
 import { ClientFacts } from "./templates/client-facts";
@@ -274,7 +274,7 @@ test("pages", () => {
     const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000, paymentTermsDays: 0 });
     const page = new Clients({ data: clientsLoad(request({}, { status: "all" }), RESPONSE) }).toHtml();
 
-    assert(page.includes("<h1>Clients</h1>"), "the page has its heading");
+    assert(page.includes(">Clients</h1>"), "the page has its heading");
     assert(page.includes("2 clients"), "the header counts the clients");
     assert(page.includes(`href='/crm/${studio.id}'`), "a client links to its page under the path");
     assert(page.includes(`href='/crm/${alder.id}'`), "every client is linked");
@@ -290,8 +290,84 @@ test("pages", () => {
     assert(page.includes("Add client"), "the page has the add button");
 
     equal(hrefs(page).filter((href) => !href.startsWith("/crm")), []);
+    assert(page.includes("action='/crm'"), "the search form asks for the clients page under the path");
+  });
 
-    equal(hrefs(page).slice(0, 3), ["/crm?status=active", "/crm?status=archived", "/crm?status=all"]);
+  test("the clients load reads one page of clients, and a page past the last shows the last", () => {
+    configure({ path: "/crm" }, { authorize: () => true });
+
+    for (let at = 1; at <= CLIENTS_PAGE_SIZE + 2; at++) {
+      saveClient({ name: `Client ${String(at).padStart(3, "0")}`, defaultRateCents: 0 });
+    }
+
+    const first = clientsLoad(request({}), RESPONSE);
+    const second = clientsLoad(request({}, { page: "2" }), RESPONSE);
+    const past = clientsLoad(request({}, { page: "9" }), RESPONSE);
+    const word = clientsLoad(request({}, { page: "two" }), RESPONSE);
+
+    equal(first.page, 1);
+    equal(first.pageSize, CLIENTS_PAGE_SIZE);
+    equal(first.total, CLIENTS_PAGE_SIZE + 2);
+    equal(first.clients.length, CLIENTS_PAGE_SIZE);
+    equal(first.clients[0].name, "Client 001");
+    equal(second.page, 2);
+    equal(second.clients.map((client) => client.name), ["Client 051", "Client 052"]);
+    equal(past.page, 2);
+    equal(past.clients.length, 2);
+    equal(word.page, 1);
+
+    const page = new Clients({ data: first }).toHtml();
+
+    assert(page.includes(`${CLIENTS_PAGE_SIZE + 2} active clients`), "the count is of every page");
+    assert(page.includes("href='/crm?status=active&amp;page=2'"), "the second page is linked with the status");
+  });
+
+  test("the clients load searches names whatever their capitals, with the status", () => {
+    configure({}, { authorize: () => true });
+
+    northwind();
+    saveClient({ name: "Alder Dental", defaultRateCents: 0 });
+    archiveClient(saveClient({ name: "North Coast Legal", defaultRateCents: 0 }).id);
+
+    const active = clientsLoad(request({}, { q: " NORTH " }), RESPONSE);
+    const all = clientsLoad(request({}, { q: "north", status: "all" }), RESPONSE);
+    const none = clientsLoad(request({}, { q: "100%" }), RESPONSE);
+
+    equal(active.query, "NORTH");
+    equal(active.clients.map((client) => client.name), ["Northwind Studio"]);
+    equal(active.total, 1);
+    equal(all.clients.map((client) => client.name), ["North Coast Legal", "Northwind Studio"]);
+    equal(none.total, 0);
+
+    const page = new Clients({ data: none }).toHtml();
+
+    assert(page.includes("No clients match"), "a search that matches no client says so");
+    assert(!page.includes("No clients yet"), "it is not the empty state of a list with no clients");
+    equal(clientsUrl(ClientFilter.All, "/crm", "north", 3), "/crm?status=all&q=north&page=3");
+  });
+
+  test("the totals are of every client the status and the search match, on every page", () => {
+    const owing: string[] = [];
+
+    configure({}, {
+      authorize: () => true,
+      amounts: () => owing.map((clientId) => ({ clientId, owedCents: 100, unbilledCents: 1 })),
+    });
+
+    for (let at = 1; at <= CLIENTS_PAGE_SIZE + 1; at++) {
+      owing.push(saveClient({ name: `Client ${String(at).padStart(3, "0")}`, defaultRateCents: 0 }).id);
+    }
+
+    owing.push(archiveClient(saveClient({ name: "Old Client", defaultRateCents: 0 }).id).id);
+
+    const second = clientsLoad(request({}, { page: "2" }), RESPONSE);
+    const searched = clientsLoad(request({}, { q: "client 00" }), RESPONSE);
+    const all = clientsLoad(request({}, { status: "all" }), RESPONSE);
+
+    equal(second.amounts.length, 1, "the amounts are of the one client on the page");
+    equal(second.totals, { clientId: "", owedCents: 100 * (CLIENTS_PAGE_SIZE + 1), unbilledCents: CLIENTS_PAGE_SIZE + 1 });
+    equal(searched.totals, { clientId: "", owedCents: 900, unbilledCents: 9 });
+    equal(all.totals?.owedCents, 100 * (CLIENTS_PAGE_SIZE + 2));
   });
 
   test("the clients page shows a dash for each amount when the app has no amounts hook", () => {
@@ -306,7 +382,7 @@ test("pages", () => {
     assert(page.includes("Owes"), "the owes column is kept");
     assert(!page.includes("$0.00"), "no amount is written as zero");
     assert(page.includes("–"), "a dash stands for each amount");
-    assert(page.includes("href='/clients?status=archived'"), "the filter links use the default path");
+    assert(page.includes("action='/clients'"), "the search form uses the default path");
   });
 
   test("the clients page says what to do when there are no clients", () => {
@@ -392,7 +468,7 @@ test("pages", () => {
 
     const page = new Client({ data: clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
 
-    assert(page.includes("<h1>Northwind Studio</h1>"), "the page is headed by the client's name");
+    assert(page.includes(">Northwind Studio</h1>"), "the page is headed by the client's name");
     assert(page.includes("Active"), "the status is shown");
     assert(page.includes("Archive"), "an active client can be archived");
     assert(page.includes("Edit"), "the client can be edited");
@@ -433,8 +509,9 @@ test("pages", () => {
 
     assert(page.includes("Archived"), "the status is shown");
     assert(page.includes("Restore"), "an archived client can be restored");
-    assert(page.includes("No billing email or address yet."), "the missing billing details are named");
-    assert(page.includes("No contacts yet."), "the missing contacts are named");
+    assert(page.includes("No billing email"), "the missing billing email is named");
+    assert(page.includes("No address"), "the missing address is named");
+    assert(page.includes("No contacts yet"), "the missing contacts are named");
     assert(page.includes("–"), "a dash stands for each amount");
     assert(page.includes("$0.00/hr"), "a rate of zero is a rate");
     equal(hrefs(page), ["/clients"]);

@@ -3,6 +3,7 @@ import { ValidationError } from "@elements/app";
 import { Button } from "@elements/ui/button";
 import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { Field } from "@elements/ui/field";
+import { FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
 import { ClientFormState, toNewClient } from "../../forms";
 import { Client } from "../../models";
@@ -65,14 +66,13 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
     size="lg"
   >
     <form class="stack is-md" onsubmit={() => save(form, onSaved)}>
-      <div class="work-clients-form-grid">
-        <Field label="Name" class="work-clients-form-wide" errors={form.errors.name ?? []}>
+      <FormSection class="work-clients-form-fields">
+        <Field label="Name" errors={form.errors.name ?? []}>
           <Input name="name" value={form.name} placeholder="Northwind Studio" required />
         </Field>
 
         <Field
           label="Billing email"
-          class="work-clients-form-wide"
           description="Where invoices are sent."
           errors={form.errors.billingEmail ?? []}
         >
@@ -84,46 +84,52 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
           />
         </Field>
 
-        <Field label="Address line 1" class="work-clients-form-wide">
+        <Field label="Address line 1">
           <Input name="addressLine1" value={form.addressLine1} autocomplete="address-line1" />
         </Field>
 
-        <Field label="Address line 2" class="work-clients-form-wide">
+        <Field label="Address line 2">
           <Input name="addressLine2" value={form.addressLine2} autocomplete="address-line2" />
         </Field>
 
-        <Field label="City">
-          <Input name="city" value={form.city} autocomplete="address-level2" />
-        </Field>
+        <FormRow>
+          <Field label="City">
+            <Input name="city" value={form.city} autocomplete="address-level2" />
+          </Field>
 
-        <Field label="State or region">
-          <Input name="region" value={form.region} autocomplete="address-level1" />
-        </Field>
+          <Field label="State or region">
+            <Input name="region" value={form.region} autocomplete="address-level1" />
+          </Field>
+        </FormRow>
 
-        <Field label="Postal code">
-          <Input name="postalCode" value={form.postalCode} autocomplete="postal-code" />
-        </Field>
+        <FormRow>
+          <Field label="Postal code">
+            <Input name="postalCode" value={form.postalCode} autocomplete="postal-code" />
+          </Field>
 
-        <Field label="Country">
-          <Input name="country" value={form.country} autocomplete="country-name" />
-        </Field>
+          <Field label="Country">
+            <Input name="country" value={form.country} autocomplete="country-name" />
+          </Field>
+        </FormRow>
 
-        <Field
-          label="Hourly rate"
-          description="In dollars. Billed when a task and its project set no rate."
-          errors={form.errors.defaultRateCents ?? []}
-        >
-          <Input name="rate" value={form.rate} inputmode="decimal" placeholder="150.00" />
-        </Field>
+        <FormRow>
+          <Field
+            label="Hourly rate"
+            description="In dollars. Billed when a task and its project set no rate."
+            errors={form.errors.defaultRateCents ?? []}
+          >
+            <Input name="rate" value={form.rate} inputmode="decimal" placeholder="150.00" />
+          </Field>
 
-        <Field
-          label="Payment terms"
-          description="Days the client has to pay an invoice."
-          errors={form.errors.paymentTermsDays ?? []}
-        >
-          <Input name="terms" value={form.terms} inputmode="numeric" placeholder="30" />
-        </Field>
-      </div>
+          <Field
+            label="Payment terms"
+            description="Days the client has to pay an invoice."
+            errors={form.errors.paymentTermsDays ?? []}
+          >
+            <Input name="terms" value={form.terms} inputmode="numeric" placeholder="30" />
+          </Field>
+        </FormRow>
+      </FormSection>
 
       <p class="work-clients-form-error" role="alert">{form.error}</p>
 

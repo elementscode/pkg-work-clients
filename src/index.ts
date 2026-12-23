@@ -8,6 +8,7 @@ export {
   findClient,
   findClientByUserId,
   listClients,
+  listClientsPage,
   listContacts,
   restoreClient,
   saveClient,

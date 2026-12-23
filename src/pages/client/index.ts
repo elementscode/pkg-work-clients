@@ -1,14 +1,7 @@
 import { Request, Response } from "@elements/app";
-import { allowed, authorize, workClientsOptions } from "../../configure";
+import { allowed, authorize, readSections, workClientsOptions } from "../../configure";
 import { Client, ClientAmounts, ClientSection, Contact, WorkClientsAction } from "../../models";
-import {
-  amountsForClient,
-  clientWithoutRate,
-  findClient,
-  hasAmounts,
-  listContacts,
-  sectionsFor,
-} from "../../services";
+import { amountsForClient, clientWithoutRate, findClient, hasAmounts, listContacts } from "../../services";
 
 /** What the page of one client shows. */
 export interface ClientData {
@@ -71,7 +64,7 @@ export default function load(req: Request, res: Response): ClientData {
     contacts: listContacts(client.id),
     amounts: canReadAmounts ? amountsForClient(client.id) : null,
     hasAmounts: hasAmounts(),
-    sections: sectionsFor(client),
+    sections: readSections(client),
     canReadAmounts,
     canManage: allowed(WorkClientsAction.Manage),
   };

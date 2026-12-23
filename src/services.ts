@@ -1,16 +1,16 @@
 import { NotFoundError, db, validate } from "@elements/app";
-import { authorize, settle, workClientsHooks } from "./configure";
+import { authorize, readAmounts, reportSaved, workClientsHooks } from "./configure";
 import {
   Client,
   ClientAmounts,
   ClientOption,
-  ClientSection,
   ClientStatus,
   Contact,
   NewClient,
   NewContact,
   WorkClientsAction,
   findAmounts,
+  totalAmounts,
 } from "./models";
 
 /* The shape of a row id. Any other text names no row, and is refused here
@@ -64,6 +64,82 @@ export function listClients(filter?: { status?: ClientStatus }): Client[] {
       lower(name),
       id
   `.all();
+}
+
+/** Which clients a page of the list holds. */
+export interface ClientSearch {
+  /** Only the clients with this status. Every status when left out. */
+  status?: ClientStatus;
+
+  /** Only the clients whose name holds this text, whatever its capitals. */
+  query?: string;
+}
+
+/** One page of clients, and how many clients the status and the search match. */
+export interface ClientPage {
+  clients: Client[];
+  total: number;
+}
+
+/* The text a search looks for in a name: trimmed, and empty when left out. */
+function searchText(query: string | undefined): string {
+  return String(query ?? "").trim();
+}
+
+/**
+ * One page of the clients a status and a search match, by name, and the
+ * count of every client they match. limit is the most clients on a page and
+ * offset is how many clients come before the page.
+ *
+ * @server
+ */
+export function listClientsPage(filter: ClientSearch, limit: number, offset: number): ClientPage {
+  const status = filter.status ?? null;
+  const query = searchText(filter.query);
+
+  const counted = db.query<{ count: number }>`
+    select count(*)::int as count
+    from workClients.clients
+    where
+      (
+        ${status}::text is null
+        or status = ${status}::workClients.clientStatus
+      )
+      and position(lower(${query}) in lower(name)) > 0
+  `.firstOrThrow();
+
+  const clients = db.query<Client>`
+    select
+      id,
+      createdAt,
+      updatedAt,
+      name,
+      billingEmail,
+      addressLine1,
+      addressLine2,
+      city,
+      region,
+      postalCode,
+      country,
+      defaultRateCents::float8 as defaultRateCents,
+      paymentTermsDays,
+      status,
+      userId
+    from workClients.clients
+    where
+      (
+        ${status}::text is null
+        or status = ${status}::workClients.clientStatus
+      )
+      and position(lower(${query}) in lower(name)) > 0
+    order by
+      lower(name),
+      id
+    limit ${limit}
+    offset ${offset}
+  `.all();
+
+  return { clients, total: counted.count };
 }
 
 /**
@@ -204,18 +280,6 @@ function checkClient(client: NewClient): void {
       errors.add("userId", "Another client signs in as this user.");
     }
   });
-}
-
-/* Reports a written client to the app's onSaved hook. The caller is inside
-   a db.tx(), so a throw in the hook rolls the write back. */
-function reportSaved(client: Client): Client {
-  const onSaved = workClientsHooks().onSaved;
-
-  if (onSaved) {
-    settle(onSaved(client));
-  }
-
-  return client;
 }
 
 /**
@@ -570,17 +634,9 @@ export function hasAmounts(): boolean {
   return workClientsHooks().amounts !== undefined;
 }
 
-/**
- * What the clients owe and have unbilled, from the app's amounts hook: the
- * hook's row for each of the clients that has one, in the order of the
- * clients. A client the hook returns no row for has no row here, and with no
- * hook there are no rows.
- *
- * @server
- */
-export function amountsFor(clients: Client[]): ClientAmounts[] {
-  const amounts = workClientsHooks().amounts;
-  const rows = amounts ? settle(amounts()) : [];
+/* The rows of the amounts hook that are for one of the clients, in the
+   order of the clients. */
+function amountsAmong(rows: ClientAmounts[], clients: Client[]): ClientAmounts[] {
   const found: ClientAmounts[] = [];
 
   for (const client of clients) {
@@ -594,6 +650,59 @@ export function amountsFor(clients: Client[]): ClientAmounts[] {
   return found;
 }
 
+/** What the clients page shows of the app's amounts hook. */
+export interface ListedAmounts {
+  /** The hook's row for each client on the page that has one. */
+  amounts: ClientAmounts[];
+
+  /**
+   * The sum of the hook's rows for every client the status and the search
+   * match, on every page. Null when the hook returned a row for none of them.
+   */
+  totals: ClientAmounts | null;
+}
+
+/**
+ * The amounts of the clients on one page of the list, and the totals of
+ * every client the status and the search match. The amounts hook is asked
+ * once, for every client.
+ *
+ * @server
+ */
+export function listedAmounts(clients: Client[], filter: ClientSearch): ListedAmounts {
+  const rows = readAmounts();
+  const ids = rows.map((row) => row.clientId).filter((id) => ID.test(id));
+
+  if (ids.length === 0) {
+    return { amounts: [], totals: null };
+  }
+
+  const status = filter.status ?? null;
+  const query = searchText(filter.query);
+
+  const matched = db.query<{ id: string }>`
+    select id
+    from workClients.clients
+    where
+      id in (
+        select value::uuid
+        from json_array_elements_text(${JSON.stringify(ids)}::json)
+      )
+      and (
+        ${status}::text is null
+        or status = ${status}::workClients.clientStatus
+      )
+      and position(lower(${query}) in lower(name)) > 0
+  `.all();
+
+  const counted = rows.filter((row) => matched.some((client) => client.id === row.clientId));
+
+  return {
+    amounts: amountsAmong(rows, clients),
+    totals: counted.length > 0 ? totalAmounts(counted) : null,
+  };
+}
+
 /**
  * What one client owes and has unbilled, from the app's amounts hook called
  * with the client's id. Null when the hook returns no row for the client or
@@ -602,24 +711,5 @@ export function amountsFor(clients: Client[]): ClientAmounts[] {
  * @server
  */
 export function amountsForClient(clientId: string): ClientAmounts | null {
-  const amounts = workClientsHooks().amounts;
-  const rows = amounts ? settle(amounts(clientId)) : [];
-
-  return findAmounts(rows, clientId);
-}
-
-/**
- * The sections the app's sections hook adds to a client's page. None when
- * there is no hook.
- *
- * @server
- */
-export function sectionsFor(client: Client): ClientSection[] {
-  const sections = workClientsHooks().sections;
-
-  if (!sections) {
-    return [];
-  }
-
-  return settle(sections(client));
+  return findAmounts(readAmounts(clientId), clientId);
 }

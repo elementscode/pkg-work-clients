@@ -86,6 +86,12 @@ export function workClientsHooks(): WorkClientsHooks {
   return hooks;
 }
 
+/* What a function says when it is called and not the async one its
+   `@redirect` build tag names. The build sends every call to the async one. */
+function redirected(name: string): Error {
+  return new Error(`@elements/work-clients: ${name}() is called through ${name}Async().`);
+}
+
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
@@ -93,12 +99,24 @@ export function workClientsHooks(): WorkClientsHooks {
  * throws is thrown on unchanged.
  *
  * @server
+ * @redirect to=authorizeAsync
  */
 export function authorize(action: WorkClientsAction): void {
-  if (settle(hooks.authorize?.(action)) !== true) {
+  throw redirected("authorize");
+}
+
+/** @server */
+export async function authorizeAsync(action: WorkClientsAction): Promise<void> {
+  if (!hooks.authorize) {
     throw new ForbiddenError(
-      "@elements/work-clients: pass an authorize function that returns true to workClients.configure() to allow access.",
+      "@elements/work-clients: pass an authorize function to workClients.configure() to allow access.",
     );
+  }
+
+  const answer: unknown = await hooks.authorize(action);
+
+  if (answer !== true) {
+    throw new ForbiddenError();
   }
 }
 
@@ -126,16 +144,54 @@ export function allowed(action: WorkClientsAction): boolean {
 }
 
 /**
- * Returns the value of a hook that may be async. The build awaits this
- * call, so the functions that call hooks are written like the rest of the
- * package, without `await`.
+ * Reports a written client to the app's `onSaved` hook and waits for it.
+ * The caller is inside a db.tx(), so a throw in the hook rolls the write
+ * back. Returns the client.
  *
- * @redirect to=settleAsync
+ * @server
+ * @redirect to=reportSavedAsync
  */
-export function settle<T>(value: T | Promise<T>): T {
-  return value as T;
+export function reportSaved(client: Client): Client {
+  throw redirected("reportSaved");
 }
 
-export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
-  return await value;
+/** @server */
+export async function reportSavedAsync(client: Client): Promise<Client> {
+  if (hooks.onSaved) {
+    await hooks.onSaved(client);
+  }
+
+  return client;
+}
+
+/**
+ * The rows of the app's `amounts` hook: every client's with no clientId,
+ * that client's one row with one. No rows when the app passed no hook.
+ *
+ * @server
+ * @redirect to=readAmountsAsync
+ */
+export function readAmounts(clientId?: string): ClientAmounts[] {
+  throw redirected("readAmounts");
+}
+
+/** @server */
+export async function readAmountsAsync(clientId?: string): Promise<ClientAmounts[]> {
+  return hooks.amounts ? await hooks.amounts(clientId) : [];
+}
+
+/**
+ * The sections the app's `sections` hook adds to a client's page. None
+ * when the app passed no hook.
+ *
+ * @server
+ * @redirect to=readSectionsAsync
+ */
+export function readSections(client: Client): ClientSection[] {
+  throw redirected("readSections");
+}
+
+/** @server */
+export async function readSectionsAsync(client: Client): Promise<ClientSection[]> {
+  return hooks.sections ? await hooks.sections(client) : [];
 }

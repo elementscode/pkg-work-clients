@@ -1,7 +1,10 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
-  .work-clients-client-none {
-    margin: 0;
-    color: var(--ink-soft);
+  /* The address, one line under another, in upright type. */
+  .work-clients-client-address {
+    display: grid;
+    font-style: normal;
   }
 
   /* Archive and Restore are one button. It keeps one width under both labels. */
