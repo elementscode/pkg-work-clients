@@ -1,0 +1,502 @@
+import {
+  ForbiddenError,
+  NotFoundError,
+  Request,
+  Response,
+  ValidationError,
+  test,
+  assert,
+  equal,
+  throws,
+} from "@elements/app";
+import { configure } from "./configure";
+import { blankClientForm, blankContactForm, clientFormOf, contactFormOf, toNewClient, toNewContact } from "./forms";
+import {
+  Client as ClientRow,
+  ClientAmounts,
+  ClientFilter,
+  ClientSection,
+  ClientStatus,
+  Contact,
+  addressLines,
+  amountsOf,
+  cityAndRegion,
+  clientUrl,
+  clientsUrl,
+  formatMoney,
+  formatRate,
+  sortContacts,
+  termsLabel,
+  totalAmounts,
+  withContact,
+} from "./models";
+import clientLoad from "./pages/client";
+import { Client } from "./pages/client/template";
+import clientsLoad, { parseFilter } from "./pages/clients";
+import { Clients } from "./pages/clients/template";
+import { archiveClient, saveClient, saveContact } from "./services";
+import { ClientFacts } from "./templates/client-facts";
+
+const NO_ID = "00000000-0000-4000-8000-000000000000";
+
+const RESPONSE = {} as unknown as Response;
+
+function request(params: Record<string, string>, query: Record<string, string> = {}): Request {
+  return { params, query } as unknown as Request;
+}
+
+/* Every href in rendered HTML, in the order written. */
+function hrefs(page: string): string[] {
+  return [...page.matchAll(/href=['"]([^'"]*)['"]/g)].map((match) => match[1]);
+}
+
+function northwind(): ClientRow {
+  return saveClient({
+    name: "Northwind Studio",
+    billingEmail: "billing@northwind.example",
+    addressLine1: "410 Alder St",
+    addressLine2: "Suite 2",
+    city: "Portland",
+    region: "OR",
+    postalCode: "97205",
+    country: "United States",
+    defaultRateCents: 15000,
+    paymentTermsDays: 15,
+  });
+}
+
+function contact(id: string, name: string, isPrimary: boolean): Contact {
+  return {
+    id,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    clientId: NO_ID,
+    name,
+    title: null,
+    email: null,
+    phone: null,
+    isPrimary,
+  };
+}
+
+const SECTIONS: ClientSection[] = [
+  {
+    title: "Projects",
+    href: "/projects?client=1",
+    hrefLabel: "All projects",
+    columns: [{ label: "Project" }, { label: "Budget", align: "end" }],
+    rows: [
+      { href: "/projects/7", cells: ["Website rebuild", "$12,000.00"] },
+      { cells: ["Retainer", "$12,000.00"] },
+    ],
+    empty: "No projects yet.",
+  },
+  {
+    title: "Invoices",
+    columns: [{ label: "Invoice" }],
+    rows: [],
+    empty: "No invoices yet. Bill the unbilled work to make one.",
+  },
+];
+
+test("pages", () => {
+  test("the clients load lists active clients by name with a zero amount each when the app has no amounts hook", () => {
+    configure({ path: "/crm", currency: "EUR" }, { authorize: () => {} });
+
+    const studio = northwind();
+    const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+
+    archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
+
+    const data = clientsLoad(request({}), RESPONSE);
+
+    equal(data.title, "Clients");
+    equal(data.path, "/crm");
+    equal(data.currency, "EUR");
+    equal(data.filter, ClientFilter.Active);
+    equal(data.clients.map((client) => client.id), [alder.id, studio.id]);
+    equal(data.hasAmounts, false);
+
+    equal(data.amounts, [
+      { clientId: alder.id, owedCents: 0, unbilledCents: 0 },
+      { clientId: studio.id, owedCents: 0, unbilledCents: 0 },
+    ]);
+  });
+
+  test("the clients load reads the filter from the query's status", () => {
+    configure({}, { authorize: () => {} });
+
+    northwind();
+    archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
+
+    const archived = clientsLoad(request({}, { status: "archived" }), RESPONSE);
+    const all = clientsLoad(request({}, { status: "all" }), RESPONSE);
+    const other = clientsLoad(request({}, { status: "paused" }), RESPONSE);
+
+    equal(archived.filter, ClientFilter.Archived);
+    equal(archived.clients.map((client) => client.name), ["Birch Legal"]);
+    equal(all.filter, ClientFilter.All);
+    equal(all.clients.map((client) => client.name), ["Birch Legal", "Northwind Studio"]);
+    equal(other.filter, ClientFilter.Active);
+    equal(other.clients.map((client) => client.name), ["Northwind Studio"]);
+    equal(parseFilter(undefined), ClientFilter.Active);
+    equal(parseFilter(["archived"]), ClientFilter.Active);
+  });
+
+  test("the clients load takes each client's amounts from the app's hook, and 0 for a client it leaves out", () => {
+    let asked = "never";
+
+    configure({}, {
+      authorize: () => {},
+      amounts: (clientId?: string) => {
+        asked = clientId ?? "every client";
+
+        return [{ clientId: studio.id, owedCents: 250000, unbilledCents: 90000 }];
+      },
+    });
+
+    const studio = northwind();
+    const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+    const data = clientsLoad(request({}), RESPONSE);
+
+    equal(asked, "every client");
+    equal(data.hasAmounts, true);
+
+    equal(data.amounts, [
+      { clientId: alder.id, owedCents: 0, unbilledCents: 0 },
+      { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 },
+    ]);
+  });
+
+  test("the clients load waits for an amounts hook that returns a promise", () => {
+    configure({}, {
+      authorize: () => {},
+      amounts: async () => [{ clientId: studio.id, owedCents: 100, unbilledCents: 200 }],
+    });
+
+    const studio = northwind();
+
+    equal(clientsLoad(request({}), RESPONSE).amounts, [
+      { clientId: studio.id, owedCents: 100, unbilledCents: 200 },
+    ]);
+  });
+
+  test("the clients page links each client under the path option and totals the amounts", () => {
+    configure({ path: "/crm" }, {
+      authorize: () => {},
+      amounts: () => [
+        { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 },
+        { clientId: alder.id, owedCents: 50000, unbilledCents: 10050 },
+      ],
+    });
+
+    const studio = northwind();
+    const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000, paymentTermsDays: 0 });
+    const page = new Clients({ data: clientsLoad(request({}, { status: "all" }), RESPONSE) }).toHtml();
+
+    assert(page.includes("<h1>Clients</h1>"), "the page has its heading");
+    assert(page.includes("2 clients"), "the header counts the clients");
+    assert(page.includes(`href='/crm/${studio.id}'`), "a client links to its page under the path");
+    assert(page.includes(`href='/crm/${alder.id}'`), "every client is linked");
+    assert(page.indexOf("Alder Dental") < page.indexOf("Northwind Studio"), "the rows are by name");
+    assert(page.includes("Portland, OR"), "the city and region are shown");
+    assert(page.includes("$150.00/hr"), "the hourly rate is shown");
+    assert(page.includes("Net 15"), "the terms are shown");
+    assert(page.includes("Due on receipt"), "terms of 0 days are named");
+    assert(page.includes("$2,500.00"), "what a client owes is shown");
+    assert(page.includes("$900.00"), "a client's unbilled work is shown");
+    assert(page.includes("$3,000.00"), "what the clients owe is totalled");
+    assert(page.includes("$1,000.50"), "the unbilled work is totalled");
+    assert(page.includes("Add client"), "the page has the add button");
+
+    equal(hrefs(page).filter((href) => !href.startsWith("/crm")), []);
+
+    equal(hrefs(page).slice(0, 3), ["/crm?status=active", "/crm?status=archived", "/crm?status=all"]);
+  });
+
+  test("the clients page shows a dash for each amount when the app has no amounts hook", () => {
+    configure({}, { authorize: () => {} });
+
+    saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+
+    const page = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
+
+    assert(page.includes("1 active client"), "the header counts the one client");
+    assert(page.includes("Unbilled"), "the unbilled column is kept");
+    assert(page.includes("Owes"), "the owes column is kept");
+    assert(!page.includes("$0.00"), "no amount is written as zero");
+    assert(page.includes("–"), "a dash stands for each amount");
+    assert(page.includes("href='/clients?status=archived'"), "the filter links use the default path");
+  });
+
+  test("the clients page says what to do when there are no clients", () => {
+    configure({}, { authorize: () => {} });
+
+    const none = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
+    const archived = new Clients({ data: clientsLoad(request({}, { status: "archived" }), RESPONSE) }).toHtml();
+
+    assert(none.includes("No clients yet"), "the empty state has its title");
+    assert(none.includes("Add the first company or person you work for"), "the empty state says what to do");
+    assert(!none.includes("<table"), "no table is drawn with no rows");
+    assert(archived.includes("No archived clients"), "the archived filter has its own empty state");
+  });
+
+  test("the client load reads the id from the route and returns the client with its contacts", () => {
+    configure({ path: "/crm", currency: "EUR" }, { authorize: () => {} });
+
+    const studio = northwind();
+    const ana = saveContact({ clientId: studio.id, name: "Ana Ruiz", isPrimary: true });
+    const data = clientLoad(request({ id: studio.id }), RESPONSE);
+
+    equal(data.title, "Northwind Studio");
+    equal(data.path, "/crm");
+    equal(data.currency, "EUR");
+    equal(data.client, studio);
+    equal(data.contacts, [ana]);
+    equal(data.hasAmounts, false);
+    equal(data.amounts, { clientId: studio.id, owedCents: 0, unbilledCents: 0 });
+    equal(data.sections, []);
+  });
+
+  test("the client load throws a not-found error for an id no client has, a word, and no id", () => {
+    configure({}, { authorize: () => {} });
+
+    assert(throws(() => clientLoad(request({ id: NO_ID }), RESPONSE)) instanceof NotFoundError);
+    assert(throws(() => clientLoad(request({ id: "northwind" }), RESPONSE)) instanceof NotFoundError);
+    assert(throws(() => clientLoad(request({}), RESPONSE)) instanceof NotFoundError);
+  });
+
+  test("the client load is refused before it looks for the client", () => {
+    configure();
+
+    assert(throws(() => clientLoad(request({ id: NO_ID }), RESPONSE)) instanceof ForbiddenError);
+  });
+
+  test("the client load asks the app's hooks for that client's amounts and sections", () => {
+    const asked: string[] = [];
+
+    configure({}, {
+      authorize: () => {},
+      amounts: (clientId?: string) => {
+        asked.push(`amounts ${clientId}`);
+
+        return [{ clientId: clientId ?? "", owedCents: 250000, unbilledCents: 90000 }];
+      },
+      sections: (client: ClientRow) => {
+        asked.push(`sections ${client.name}`);
+
+        return SECTIONS;
+      },
+    });
+
+    const studio = northwind();
+    const data = clientLoad(request({ id: studio.id }), RESPONSE);
+
+    equal(asked, [`amounts ${studio.id}`, "sections Northwind Studio"]);
+    equal(data.hasAmounts, true);
+    equal(data.amounts, { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 });
+    equal(data.sections, SECTIONS);
+  });
+
+  test("the client load waits for a sections hook that returns a promise", () => {
+    configure({}, { authorize: () => {}, sections: async () => SECTIONS });
+
+    equal(clientLoad(request({ id: northwind().id }), RESPONSE).sections.length, 2);
+  });
+
+  test("the client page shows the client, its contacts and each section the app added, in order", () => {
+    configure({ path: "/crm" }, {
+      authorize: () => {},
+      amounts: (clientId?: string) => [{ clientId: clientId ?? "", owedCents: 250000, unbilledCents: 90000 }],
+      sections: () => SECTIONS,
+    });
+
+    const studio = northwind();
+
+    saveContact({ clientId: studio.id, name: "Ben Okafor", email: "ben@northwind.example" });
+    saveContact({ clientId: studio.id, name: "Ana Ruiz", title: "Operations manager", isPrimary: true });
+
+    const page = new Client({ data: clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
+
+    assert(page.includes("<h1>Northwind Studio</h1>"), "the page is headed by the client's name");
+    assert(page.includes("Active"), "the status is shown");
+    assert(page.includes("Archive"), "an active client can be archived");
+    assert(page.includes("Edit"), "the client can be edited");
+    assert(page.includes("$2,500.00"), "what the client owes is shown");
+    assert(page.includes("$900.00"), "the unbilled work is shown");
+    assert(page.includes("$150.00/hr"), "the hourly rate is shown");
+    assert(page.includes("Net 15"), "the terms are shown");
+    assert(page.includes("410 Alder St"), "the address is shown");
+    assert(page.includes("Portland, OR 97205"), "the city line is shown");
+    assert(page.includes("href='mailto:billing@northwind.example'"), "the billing email is a link");
+    assert(page.includes("Primary"), "the primary contact is marked");
+    assert(page.includes("Operations manager"), "a contact's title is shown");
+    assert(page.indexOf("Ana Ruiz") < page.indexOf("Ben Okafor"), "the primary contact is first");
+    assert(page.includes("Add contact"), "a contact can be added");
+    assert(page.includes("href='/projects?client=1'"), "a section's link is in its card");
+    assert(page.includes("All projects"), "a section's link has its label");
+    assert(page.includes("href='/projects/7'"), "a row with an href links its first cell");
+    assert(page.includes("Retainer"), "a row with no href is shown");
+    assert(page.includes("No invoices yet. Bill the unbilled work to make one."), "an empty section says so");
+    assert(page.indexOf("Contacts") < page.indexOf("Projects"), "the sections come after the contacts");
+    assert(page.indexOf("Projects") < page.indexOf("Invoices"), "the sections keep the app's order");
+
+    equal(hrefs(page)[0], "/crm");
+
+    equal(hrefs(page).filter((href) => !href.startsWith("/crm")), [
+      "mailto:billing@northwind.example",
+      "mailto:ben@northwind.example",
+      "/projects?client=1",
+      "/projects/7",
+    ]);
+  });
+
+  test("the client page of an archived client with no hooks, no address and no contacts", () => {
+    configure({}, { authorize: () => {} });
+
+    const alder = archiveClient(saveClient({ name: "Alder Dental", defaultRateCents: 0 }).id);
+    const page = new Client({ data: clientLoad(request({ id: alder.id }), RESPONSE) }).toHtml();
+
+    assert(page.includes("Archived"), "the status is shown");
+    assert(page.includes("Restore"), "an archived client can be restored");
+    assert(page.includes("No billing email or address yet."), "the missing billing details are named");
+    assert(page.includes("No contacts yet."), "the missing contacts are named");
+    assert(page.includes("–"), "a dash stands for each amount");
+    assert(page.includes("$0.00/hr"), "a rate of zero is a rate");
+    equal(hrefs(page), ["/clients"]);
+  });
+
+  test("ClientFacts shows the name, the address lines and the billing email", () => {
+    configure({}, { authorize: () => {} });
+
+    const full = new ClientFacts({ client: northwind() }).toHtml();
+    const bare = new ClientFacts({ client: saveClient({ name: "Alder Dental", defaultRateCents: 0 }) }).toHtml();
+
+    assert(full.includes("Northwind Studio"), "the name is shown");
+    assert(full.indexOf("410 Alder St") < full.indexOf("Suite 2"), "the street lines are in order");
+    assert(full.indexOf("Suite 2") < full.indexOf("Portland, OR 97205"), "the city line follows the street");
+    assert(full.indexOf("Portland, OR 97205") < full.indexOf("United States"), "the country is last");
+    assert(full.includes("billing@northwind.example"), "the billing email is shown");
+    assert(bare.includes("Alder Dental"), "a client with no address still has its name");
+    assert(!bare.includes("mailto:"), "no email link is drawn for a client with none");
+  });
+
+  test("addressLines leaves out each part a client does not have", () => {
+    const none = {
+      addressLine1: null,
+      addressLine2: null,
+      city: null,
+      region: null,
+      postalCode: null,
+      country: null,
+    };
+
+    equal(addressLines(none), []);
+    equal(addressLines({ ...none, city: "Portland" }), ["Portland"]);
+    equal(addressLines({ ...none, region: "OR", postalCode: "97205" }), ["OR 97205"]);
+    equal(addressLines({ ...none, city: "Portland", postalCode: "97205" }), ["Portland 97205"]);
+
+    equal(addressLines({ ...none, addressLine1: "410 Alder St", city: "Portland", region: "OR", country: "US" }), [
+      "410 Alder St",
+      "Portland, OR",
+      "US",
+    ]);
+
+    equal(cityAndRegion(none), "");
+    equal(cityAndRegion({ ...none, city: "Portland", region: "OR" }), "Portland, OR");
+    equal(cityAndRegion({ ...none, region: "OR" }), "OR");
+  });
+
+  test("money, rates and terms are written as an invoice writes them", () => {
+    equal(formatMoney(125000), "$1,250.00");
+    equal(formatMoney(-5), "-$0.05");
+    equal(formatMoney(125000, "EUR"), "€1,250.00");
+    equal(formatRate(15000), "$150.00/hr");
+    equal(termsLabel(30), "Net 30");
+    equal(termsLabel(0), "Due on receipt");
+    equal(clientUrl("abc", "/crm"), "/crm/abc");
+    equal(clientUrl("abc"), "/clients/abc");
+    equal(clientsUrl(ClientFilter.Archived, "/crm"), "/crm?status=archived");
+  });
+
+  test("amountsOf and totalAmounts read a list of amounts", () => {
+    const amounts: ClientAmounts[] = [
+      { clientId: "a", owedCents: 100, unbilledCents: 5 },
+      { clientId: "b", owedCents: 250, unbilledCents: 10 },
+    ];
+
+    equal(amountsOf(amounts, "b"), { clientId: "b", owedCents: 250, unbilledCents: 10 });
+    equal(amountsOf(amounts, "c"), { clientId: "c", owedCents: 0, unbilledCents: 0 });
+    equal(totalAmounts(amounts), { clientId: "", owedCents: 350, unbilledCents: 15 });
+    equal(totalAmounts([]), { clientId: "", owedCents: 0, unbilledCents: 0 });
+  });
+
+  test("withContact puts a saved contact in the list and keeps one primary", () => {
+    const ana = contact("1", "Ana Ruiz", true);
+    const ben = contact("2", "Ben Okafor", false);
+    const cy = contact("3", "Cy Tran", false);
+
+    equal(sortContacts([cy, ben, ana]).map((each) => each.name), ["Ana Ruiz", "Ben Okafor", "Cy Tran"]);
+
+    const added = withContact([ana, ben], cy);
+
+    equal(added.map((each) => `${each.name} ${each.isPrimary}`), [
+      "Ana Ruiz true",
+      "Ben Okafor false",
+      "Cy Tran false",
+    ]);
+
+    const promoted = withContact([ana, ben, cy], { ...cy, isPrimary: true });
+
+    equal(promoted.map((each) => `${each.name} ${each.isPrimary}`), [
+      "Cy Tran true",
+      "Ana Ruiz false",
+      "Ben Okafor false",
+    ]);
+
+    equal(ana.isPrimary, true, "the list given is not changed");
+  });
+
+  test("the client form turns what a person typed into what saveClient takes", () => {
+    configure({}, { authorize: () => {} });
+
+    const blank = blankClientForm();
+
+    equal(blank.terms, "30");
+    equal(toNewClient({ ...blank, name: "Alder Dental", rate: "$1,250.5", terms: " 45 " }).defaultRateCents, 125050);
+    equal(toNewClient({ ...blank, rate: "150", terms: "45" }).paymentTermsDays, 45);
+    equal(toNewClient({ ...blank, rate: "", terms: "soon" }).defaultRateCents, -1);
+    equal(toNewClient({ ...blank, rate: "", terms: "soon" }).paymentTermsDays, -1);
+    equal(toNewClient(blank).id, undefined);
+
+    const studio = northwind();
+    const form = clientFormOf(studio);
+
+    equal(form.rate, "150.00");
+    equal(form.terms, "15");
+    equal(form.open, false);
+    equal(saveClient(toNewClient({ ...form, city: "Salem" })), { ...studio, city: "Salem" });
+
+    const err = throws(() => saveClient(toNewClient({ ...form, rate: "a lot", terms: "" })));
+
+    equal(Object.keys((err as ValidationError).errors ?? {}).sort(), ["defaultRateCents", "paymentTermsDays"]);
+  });
+
+  test("the contact form turns what a person typed into what saveContact takes", () => {
+    configure({}, { authorize: () => {} });
+
+    const studio = northwind();
+    const blank = blankContactForm();
+    const ana = saveContact(toNewContact({ ...blank, name: "Ana Ruiz", isPrimary: true }, studio.id));
+
+    equal(ana.clientId, studio.id);
+    equal(ana.isPrimary, true);
+    equal(ana.title, null);
+
+    const form = contactFormOf(ana);
+
+    equal(form.id, ana.id);
+    equal(form.title, "");
+    equal(saveContact(toNewContact({ ...form, title: "Owner" }, studio.id)).title, "Owner");
+  });
+});
