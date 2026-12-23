@@ -1,0 +1,438 @@
+import "./style.css";
+import type { ClientData } from "./index";
+import { ValidationError } from "@elements/app";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { Checkbox } from "@elements/ui/checkbox";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import { Label } from "@elements/ui/label";
+import { StatCard } from "@elements/ui/stat-card";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import {
+  ClientFormState,
+  ContactFormState,
+  blankClientForm,
+  blankContactForm,
+  clientFormOf,
+  contactFormOf,
+  toNewContact,
+} from "../../forms";
+import {
+  Client as ClientRow,
+  ClientSection,
+  ClientStatus,
+  Contact,
+  addressLines,
+  formatMoney,
+  formatRate,
+  termsLabel,
+  withContact,
+} from "../../models";
+import { archiveClient, deleteContact, restoreClient, saveContact } from "../../services";
+import { ClientFacts } from "../../templates/client-facts";
+import { ClientForm } from "../../templates/client-form";
+
+/* Shown in place of an amount when the app passed no amounts hook. */
+const NONE = "–";
+
+/** What the page changes after it loads. */
+interface ClientState {
+  client: ClientRow;
+  contacts: Contact[];
+  form: ClientFormState;
+  contactForm: ContactFormState;
+
+  /** True from the click on Archive or Restore until the server answers. */
+  changingStatus: boolean;
+
+  /** Why the last archive, restore or remove was refused. */
+  error: string;
+}
+
+/** One cell of a section's table. */
+interface SectionCell {
+  id: number;
+  text: string;
+  align: "start" | "end";
+
+  /** The row's link, on the first cell only. */
+  href: string;
+}
+
+/** One row of a section's table. */
+interface SectionRow {
+  id: number;
+  cells: SectionCell[];
+}
+
+/** One column heading of a section's table. */
+interface SectionColumn {
+  id: number;
+  label: string;
+  align: "start" | "end";
+}
+
+/** A section the app added, with an id on every part an e:for repeats. */
+interface SectionView {
+  id: number;
+  title: string;
+  href: string;
+  hrefLabel: string;
+  columns: SectionColumn[];
+  rows: SectionRow[];
+  empty: string;
+}
+
+function sectionView(section: ClientSection, id: number): SectionView {
+  const columns = section.columns.map((column, at) => ({
+    id: at,
+    label: column.label,
+    align: column.align ?? "start",
+  }));
+
+  const rows = section.rows.map((row, at) => ({
+    id: at,
+    cells: row.cells.map((text, cell) => ({
+      id: cell,
+      text,
+      align: columns[cell]?.align ?? "start",
+      href: cell === 0 ? row.href ?? "" : "",
+    })),
+  }));
+
+  return {
+    id,
+    title: section.title,
+    href: section.href ?? "",
+    hrefLabel: section.hrefLabel ?? "View all",
+    columns,
+    rows,
+    empty: section.empty,
+  };
+}
+
+function sectionViews(sections: ClientSection[]): SectionView[] {
+  return sections.map(sectionView);
+}
+
+function isActive(client: ClientRow): boolean {
+  return client.status === ClientStatus.Active;
+}
+
+function toggleLabel(client: ClientRow): string {
+  if (isActive(client)) {
+    return "Archive";
+  }
+
+  return "Restore";
+}
+
+function amount(data: ClientData, cents: number): string {
+  if (!data.hasAmounts) {
+    return NONE;
+  }
+
+  return formatMoney(cents, data.currency);
+}
+
+function hasBillingDetails(client: ClientRow): boolean {
+  return client.billingEmail !== null || addressLines(client).length > 0;
+}
+
+function contactCount(contacts: Contact[]): string {
+  if (contacts.length === 1) {
+    return "1 person";
+  }
+
+  return `${contacts.length} people`;
+}
+
+function openEdit(state: ClientState): void {
+  state.form = clientFormOf(state.client);
+  state.form.open = true;
+}
+
+/* Archives an active client and restores an archived one. */
+function toggleStatus(state: ClientState): void {
+  state.changingStatus = true;
+  state.error = "";
+
+  try {
+    if (isActive(state.client)) {
+      state.client = archiveClient(state.client.id);
+    } else {
+      state.client = restoreClient(state.client.id);
+    }
+  } catch (err) {
+    state.error = (err as Error).message;
+  } finally {
+    state.changingStatus = false;
+  }
+}
+
+function openAddContact(state: ClientState): void {
+  state.contactForm = blankContactForm();
+  state.contactForm.isPrimary = state.contacts.length === 0;
+  state.contactForm.open = true;
+}
+
+function openEditContact(state: ClientState, contact: Contact): void {
+  state.contactForm = contactFormOf(contact);
+  state.contactForm.open = true;
+}
+
+function contactTitle(form: ContactFormState): string {
+  if (form.id !== "") {
+    return "Edit contact";
+  }
+
+  return "Add contact";
+}
+
+function contactSaveLabel(form: ContactFormState): string {
+  if (form.id !== "") {
+    return "Save";
+  }
+
+  return "Add contact";
+}
+
+/* Saves the contact form, then puts the contact in the list. */
+function saveContactForm(state: ClientState): void {
+  const form = state.contactForm;
+
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const saved = saveContact(toNewContact(form, state.client.id));
+
+    state.contacts = withContact(state.contacts, saved);
+    form.errors = {};
+    form.open = false;
+  } catch (err) {
+    if (err instanceof ValidationError && err.errors) {
+      form.errors = err.errors;
+    } else {
+      form.errors = {};
+      form.error = (err as Error).message;
+    }
+  } finally {
+    form.saving = false;
+  }
+}
+
+function removeContact(state: ClientState, contact: Contact): void {
+  state.error = "";
+
+  try {
+    deleteContact(contact.id);
+    state.contacts = state.contacts.filter((each) => each.id !== contact.id);
+  } catch (err) {
+    state.error = (err as Error).message;
+  }
+}
+
+/**
+ * The page of one client: its name and status with Edit and Archive, what
+ * it owes and has unbilled, its rate and terms, its billing details, its
+ * contacts, then each section the app added. Anything in the default slot
+ * is drawn after the sections. data is what load() returns.
+ */
+<Client (
+  data: ClientData,
+  private state: ClientState = {
+    client: data.client,
+    contacts: data.contacts,
+    form: blankClientForm(),
+    contactForm: blankContactForm(),
+    changingStatus: false,
+    error: "",
+  },
+)>
+  <div class="work-clients-client stack is-xl">
+    <a class="link-muted row is-sm" href={data.path}>
+      <Icon name="arrow-left" />
+      Clients
+    </a>
+
+    <header class="cluster is-lg justify-between items-end">
+      <div class="stack is-xs">
+        <p class="eyebrow">Client</p>
+        <div class="cluster is-sm">
+          <h1>{state.client.name}</h1>
+          <Badge e:if={isActive(state.client)} variant="success" dot>Active</Badge>
+          <Badge e:else variant="neutral">Archived</Badge>
+        </div>
+      </div>
+
+      <div class="cluster is-sm">
+        <Button onclick={() => openEdit(state)}>
+          <Icon name="pencil" />
+          Edit
+        </Button>
+        <Button
+          class="work-clients-client-toggle"
+          loading={state.changingStatus}
+          onclick={() => toggleStatus(state)}
+        >
+          {toggleLabel(state.client)}
+        </Button>
+      </div>
+    </header>
+
+    <p class="work-clients-client-error" role="alert">{state.error}</p>
+
+    <div class="stat-cards">
+      <StatCard label="Owes" value={amount(data, data.amounts.owedCents)} note="On invoices not yet paid" />
+      <StatCard label="Unbilled" value={amount(data, data.amounts.unbilledCents)} note="Work not yet on an invoice" />
+      <StatCard
+        label="Hourly rate"
+        value={formatRate(state.client.defaultRateCents, data.currency)}
+        note="When a task and its project set none"
+      />
+      <StatCard
+        label="Payment terms"
+        value={termsLabel(state.client.paymentTermsDays)}
+        note="Days to pay an invoice"
+      />
+    </div>
+
+    <Card title="Billing details" description="Printed at the head of an invoice.">
+      <CardContent>
+        <div class="stack is-sm">
+          <ClientFacts client={state.client} />
+          <p e:if={!hasBillingDetails(state.client)} class="work-clients-client-none">
+            No billing email or address yet. Edit the client to add them.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+
+    <Card title="Contacts" description={contactCount(state.contacts)}>
+      <Button slot="action" size="sm" onclick={() => openAddContact(state)}>
+        <Icon name="plus" />
+        Add contact
+      </Button>
+      <CardContent>
+        <Table e:if={state.contacts.length > 0} label="Contacts">
+          <table>
+            <thead>
+              <tr>
+                <TableHead>Name</TableHead>
+                <TableHead>Title</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Phone</TableHead>
+                <TableHead align="end">
+                  <span class="sr-only">Change</span>
+                </TableHead>
+              </tr>
+            </thead>
+            <tbody>
+              <tr e:for={contact of state.contacts}>
+                <TableCell>
+                  <span class="cluster is-xs">
+                    {contact.name}
+                    <Badge e:if={contact.isPrimary} variant="info">Primary</Badge>
+                  </span>
+                </TableCell>
+                <TableCell>{contact.title ?? ""}</TableCell>
+                <TableCell>
+                  <a e:if={contact.email} href={`mailto:${contact.email}`}>{contact.email}</a>
+                </TableCell>
+                <TableCell>{contact.phone ?? ""}</TableCell>
+                <TableCell align="end">
+                  <span class="cluster is-xs justify-end">
+                    <Button variant="ghost" size="sm" onclick={() => openEditContact(state, contact)}>
+                      Edit
+                    </Button>
+                    <Button variant="ghost" size="sm" onclick={() => removeContact(state, contact)}>
+                      Remove
+                    </Button>
+                  </span>
+                </TableCell>
+              </tr>
+            </tbody>
+          </table>
+        </Table>
+        <p e:else class="work-clients-client-none">
+          No contacts yet. Add the person you send invoices to.
+        </p>
+      </CardContent>
+    </Card>
+
+    <section e:for={section of sectionViews(data.sections)} class="work-clients-client-section">
+      <Card title={section.title}>
+        <ButtonLink e:if={section.href !== ""} slot="action" variant="link" size="sm" href={section.href}>
+          {section.hrefLabel}
+        </ButtonLink>
+        <CardContent>
+          <Table e:if={section.rows.length > 0} label={section.title}>
+            <table>
+              <thead>
+                <tr>
+                  <TableHead e:for={column of section.columns} align={column.align}>
+                    {column.label}
+                  </TableHead>
+                </tr>
+              </thead>
+              <tbody>
+                <tr e:for={row of section.rows}>
+                  <TableCell e:for={cell of row.cells} align={cell.align}>
+                    <a e:if={cell.href !== ""} class="link-action" href={cell.href}>{cell.text}</a>
+                    <span e:else>{cell.text}</span>
+                  </TableCell>
+                </tr>
+              </tbody>
+            </table>
+          </Table>
+          <p e:else class="work-clients-client-none">{section.empty}</p>
+        </CardContent>
+      </Card>
+    </section>
+
+    <slot/>
+
+    <ClientForm form={state.form} onSaved={(client) => state.client = client} />
+
+    <Dialog open={state.contactForm.open} title={contactTitle(state.contactForm)}>
+      <form class="stack is-sm" onsubmit={() => saveContactForm(state)}>
+        <Field label="Name" errors={state.contactForm.errors.name ?? []}>
+          <Input name="name" value={state.contactForm.name} placeholder="Ana Ruiz" required />
+        </Field>
+
+        <Field label="Title">
+          <Input name="title" value={state.contactForm.title} placeholder="Operations manager" />
+        </Field>
+
+        <Field label="Email" errors={state.contactForm.errors.email ?? []}>
+          <Input name="email" type="email" value={state.contactForm.email} placeholder="ana@example.com" />
+        </Field>
+
+        <Field label="Phone">
+          <Input name="phone" type="tel" value={state.contactForm.phone} />
+        </Field>
+
+        <Label>
+          <Checkbox name="isPrimary" checked={state.contactForm.isPrimary} />
+          Primary contact
+        </Label>
+
+        <p class="work-clients-client-error" role="alert">{state.contactForm.error}</p>
+
+        <DialogFooter>
+          <DialogClose>
+            <Button>Cancel</Button>
+          </DialogClose>
+          <Button type="submit" variant="primary" loading={state.contactForm.saving}>
+            {contactSaveLabel(state.contactForm)}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+  </div>
+</Client>

@@ -1,0 +1,19 @@
+@layer templates {
+  .work-clients-client-none {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+
+  /* Archive and Restore are one button. It keeps one width under both labels. */
+  .work-clients-client-toggle {
+    min-inline-size: 6rem;
+  }
+
+  /* A message kept on its own line, with its height held while it is empty. */
+  .work-clients-client-error {
+    min-block-size: 1lh;
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+}

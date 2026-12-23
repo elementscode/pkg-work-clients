@@ -17,6 +17,13 @@ export enum ClientStatus {
   Archived = "archived",
 }
 
+/** Which clients the clients page lists. The values are what the page's ?status= takes. */
+export enum ClientFilter {
+  Active = "active",
+  Archived = "archived",
+  All = "all",
+}
+
 /** Every status of a client. */
 export const CLIENT_STATUSES: ClientStatus[] = [ClientStatus.Active, ClientStatus.Archived];
 
@@ -152,9 +159,17 @@ export interface Address {
   country: string | null;
 }
 
-/** The parts that have text, joined by the separator. */
-function joined(parts: (string | null)[], separator: string): string {
-  return parts.filter((part) => part !== null && part !== "").join(separator);
+/* The parts that have text. */
+function present(parts: (string | null)[]): string[] {
+  const kept: string[] = [];
+
+  for (const part of parts) {
+    if (part !== null && part !== "") {
+      kept.push(part);
+    }
+  }
+
+  return kept;
 }
 
 /**
@@ -163,15 +178,15 @@ function joined(parts: (string | null)[], separator: string): string {
  * client has no text for is left out.
  */
 export function addressLines(client: Address): string[] {
-  const place = joined([joined([client.city, client.region], ", "), client.postalCode], " ");
-  const lines = [client.addressLine1, client.addressLine2, place, client.country];
+  const cityRegion = present([client.city, client.region]).join(", ");
+  const place = present([cityRegion, client.postalCode]).join(" ");
 
-  return lines.filter((line): line is string => line !== null && line !== "");
+  return present([client.addressLine1, client.addressLine2, place, client.country]);
 }
 
 /** Where a client is, for a list: "Portland, OR". Empty when the client has neither. */
 export function cityAndRegion(client: Address): string {
-  return joined([client.city, client.region], ", ");
+  return present([client.city, client.region]).join(", ");
 }
 
 export function toDollars(cents: number): number {
@@ -212,6 +227,16 @@ export function noAmounts(clientId: string): ClientAmounts {
 /** The amounts of one client out of a list, and zeros when the list has none for it. */
 export function amountsOf(amounts: ClientAmounts[], clientId: string): ClientAmounts {
   return amounts.find((each) => each.clientId === clientId) ?? noAmounts(clientId);
+}
+
+/** The page of one client. path is where the app routes the clients page. */
+export function clientUrl(id: string, path: string = "/clients"): string {
+  return `${path}/${id}`;
+}
+
+/** The clients page listing the clients of a filter. */
+export function clientsUrl(filter: ClientFilter, path: string = "/clients"): string {
+  return `${path}?status=${filter}`;
 }
 
 /** What every client in a list owes and has unbilled, added up. */

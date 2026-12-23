@@ -1,0 +1,138 @@
+import "./style.css";
+import { ValidationError } from "@elements/app";
+import { Button } from "@elements/ui/button";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { ClientFormState, toNewClient } from "../../forms";
+import { Client } from "../../models";
+import { saveClient } from "../../services";
+
+function dialogTitle(form: ClientFormState): string {
+  if (form.id !== "") {
+    return "Edit client";
+  }
+
+  return "Add client";
+}
+
+function saveLabel(form: ClientFormState): string {
+  if (form.id !== "") {
+    return "Save";
+  }
+
+  return "Add client";
+}
+
+/* Saves the form. A saved client closes the dialog and is given to onSaved.
+   A refused one keeps the dialog open with a message under each field that
+   is wrong. */
+function save(form: ClientFormState, onSaved: (client: Client) => void): void {
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const saved = saveClient(toNewClient(form));
+
+    form.errors = {};
+    form.open = false;
+    onSaved(saved);
+  } catch (err) {
+    if (err instanceof ValidationError && err.errors) {
+      form.errors = err.errors;
+    } else {
+      form.errors = {};
+      form.error = (err as Error).message;
+    }
+  } finally {
+    form.saving = false;
+  }
+}
+
+/**
+ * The dialog that adds a client or, when form.id names one, changes it. It
+ * opens while form.open is true. onSaved is called with the saved client
+ * after the dialog closes.
+ */
+<ClientForm (
+  form: ClientFormState,
+  onSaved: (client: Client) => void = () => {},
+)>
+  <Dialog
+    open={form.open}
+    title={dialogTitle(form)}
+    description="The rate and terms apply to work and invoices from now on."
+    size="lg"
+  >
+    <form class="stack is-md" onsubmit={() => save(form, onSaved)}>
+      <div class="work-clients-form-grid">
+        <Field label="Name" class="work-clients-form-wide" errors={form.errors.name ?? []}>
+          <Input name="name" value={form.name} placeholder="Northwind Studio" required />
+        </Field>
+
+        <Field
+          label="Billing email"
+          class="work-clients-form-wide"
+          description="Where invoices are sent."
+          errors={form.errors.billingEmail ?? []}
+        >
+          <Input
+            name="billingEmail"
+            type="email"
+            value={form.billingEmail}
+            placeholder="billing@example.com"
+          />
+        </Field>
+
+        <Field label="Address line 1" class="work-clients-form-wide">
+          <Input name="addressLine1" value={form.addressLine1} autocomplete="address-line1" />
+        </Field>
+
+        <Field label="Address line 2" class="work-clients-form-wide">
+          <Input name="addressLine2" value={form.addressLine2} autocomplete="address-line2" />
+        </Field>
+
+        <Field label="City">
+          <Input name="city" value={form.city} autocomplete="address-level2" />
+        </Field>
+
+        <Field label="State or region">
+          <Input name="region" value={form.region} autocomplete="address-level1" />
+        </Field>
+
+        <Field label="Postal code">
+          <Input name="postalCode" value={form.postalCode} autocomplete="postal-code" />
+        </Field>
+
+        <Field label="Country">
+          <Input name="country" value={form.country} autocomplete="country-name" />
+        </Field>
+
+        <Field
+          label="Hourly rate"
+          description="In dollars. Billed when a task and its project set no rate."
+          errors={form.errors.defaultRateCents ?? []}
+        >
+          <Input name="rate" value={form.rate} inputmode="decimal" placeholder="150.00" />
+        </Field>
+
+        <Field
+          label="Payment terms"
+          description="Days the client has to pay an invoice."
+          errors={form.errors.paymentTermsDays ?? []}
+        >
+          <Input name="terms" value={form.terms} inputmode="numeric" placeholder="30" />
+        </Field>
+      </div>
+
+      <p class="work-clients-form-error" role="alert">{form.error}</p>
+
+      <DialogFooter>
+        <DialogClose>
+          <Button>Cancel</Button>
+        </DialogClose>
+        <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form)}</Button>
+      </DialogFooter>
+    </form>
+  </Dialog>
+</ClientForm>

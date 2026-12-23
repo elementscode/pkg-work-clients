@@ -1,0 +1,10 @@
+@layer templates {
+  /* A client with no city and no amount shows a dash, set back from the text. */
+  .work-clients-clients-none {
+    color: var(--ink-dim);
+  }
+
+  .work-clients-clients-total {
+    font-weight: var(--weight-semibold);
+  }
+}

@@ -6,7 +6,7 @@ import { Client, Contact, NewClient, NewContact, toCents, toDollars } from "./mo
  * rate in dollars and terms the days to pay, both as text. With an id the
  * form changes that client.
  */
-export interface ClientForm {
+export interface ClientFormState {
   id: string;
   name: string;
   billingEmail: string;
@@ -27,10 +27,13 @@ export interface ClientForm {
 
   /** The messages of the last save, by the field of NewClient each is about. */
   errors: FieldErrors<NewClient>;
+
+  /** A message of the last save that is about no field, such as a refusal. */
+  error: string;
 }
 
 /** The form that adds a client: no rate yet, and 30 days to pay. */
-export function blankClientForm(): ClientForm {
+export function blankClientForm(): ClientFormState {
   return {
     id: "",
     name: "",
@@ -46,11 +49,12 @@ export function blankClientForm(): ClientForm {
     open: false,
     saving: false,
     errors: {},
+    error: "",
   };
 }
 
 /** The form that changes a client, filled in with what the client has. */
-export function clientFormOf(client: Client): ClientForm {
+export function clientFormOf(client: Client): ClientFormState {
   return {
     ...blankClientForm(),
     id: client.id,
@@ -67,23 +71,38 @@ export function clientFormOf(client: Client): ClientForm {
   };
 }
 
+/* A value saveClient refuses with a message for its field. */
+const NOT_A_NUMBER = -1;
+
 /* The number a person typed, without a currency sign, commas or spaces.
-   NaN when what is left is empty or is not a number. */
+   NOT_A_NUMBER when what is left is empty or is not a number. */
 function typedNumber(text: string): number {
   const digits = String(text ?? "").replace(/[$,\s]/g, "");
+  const typed = Number(digits);
 
-  if (digits === "") {
-    return NaN;
+  if (digits === "" || Number.isNaN(typed)) {
+    return NOT_A_NUMBER;
   }
 
-  return Number(digits);
+  return typed;
+}
+
+/* The typed hourly rate in whole cents. */
+function rateCents(text: string): number {
+  const dollars = typedNumber(text);
+
+  if (dollars === NOT_A_NUMBER) {
+    return NOT_A_NUMBER;
+  }
+
+  return toCents(dollars);
 }
 
 /**
  * What saveClient takes for a form. A rate or terms that is not a number
- * becomes NaN, which saveClient refuses with a message for that field.
+ * becomes -1, which saveClient refuses with a message for that field.
  */
-export function toNewClient(form: ClientForm): NewClient {
+export function toNewClient(form: ClientFormState): NewClient {
   return {
     id: form.id === "" ? undefined : form.id,
     name: form.name,
@@ -94,13 +113,13 @@ export function toNewClient(form: ClientForm): NewClient {
     region: form.region,
     postalCode: form.postalCode,
     country: form.country,
-    defaultRateCents: toCents(typedNumber(form.rate)),
+    defaultRateCents: rateCents(form.rate),
     paymentTermsDays: typedNumber(form.terms),
   };
 }
 
 /** The fields of the contact form. With an id the form changes that contact. */
-export interface ContactForm {
+export interface ContactFormState {
   id: string;
   name: string;
   title: string;
@@ -110,9 +129,10 @@ export interface ContactForm {
   open: boolean;
   saving: boolean;
   errors: FieldErrors<NewContact>;
+  error: string;
 }
 
-export function blankContactForm(): ContactForm {
+export function blankContactForm(): ContactFormState {
   return {
     id: "",
     name: "",
@@ -123,10 +143,11 @@ export function blankContactForm(): ContactForm {
     open: false,
     saving: false,
     errors: {},
+    error: "",
   };
 }
 
-export function contactFormOf(contact: Contact): ContactForm {
+export function contactFormOf(contact: Contact): ContactFormState {
   return {
     ...blankContactForm(),
     id: contact.id,
@@ -139,7 +160,7 @@ export function contactFormOf(contact: Contact): ContactForm {
 }
 
 /** What saveContact takes for a form on the page of the client with clientId. */
-export function toNewContact(form: ContactForm, clientId: string): NewContact {
+export function toNewContact(form: ContactFormState, clientId: string): NewContact {
   return {
     id: form.id === "" ? undefined : form.id,
     clientId,

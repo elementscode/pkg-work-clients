@@ -1,0 +1,222 @@
+import "./style.css";
+import type { ClientsData } from "./index";
+import { redirect } from "@elements/app";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Empty, EmptyContent } from "@elements/ui/empty";
+import { Icon } from "@elements/ui/icon";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { ClientFormState, blankClientForm } from "../../forms";
+import {
+  Client,
+  ClientAmounts,
+  ClientFilter,
+  ClientStatus,
+  amountsOf,
+  cityAndRegion,
+  clientUrl,
+  clientsUrl,
+  formatMoney,
+  formatRate,
+  termsLabel,
+  totalAmounts,
+} from "../../models";
+import { ClientForm } from "../../templates/client-form";
+
+/* Shown where a client has no value: no city, or no amounts hook in the app. */
+const NONE = "–";
+
+/** One link of the filter above the table. */
+interface FilterLink {
+  id: ClientFilter;
+  label: string;
+  href: string;
+  current: boolean;
+}
+
+/** One row of the table: a client and its amounts. */
+interface ClientRow {
+  id: string;
+  client: Client;
+  amounts: ClientAmounts;
+}
+
+const FILTERS: [ClientFilter, string][] = [
+  [ClientFilter.Active, "Active"],
+  [ClientFilter.Archived, "Archived"],
+  [ClientFilter.All, "All"],
+];
+
+function filterLinks(data: ClientsData): FilterLink[] {
+  return FILTERS.map(([filter, label]) => ({
+    id: filter,
+    label,
+    href: clientsUrl(filter, data.path),
+    current: filter === data.filter,
+  }));
+}
+
+function linkVariant(link: FilterLink): "secondary" | "ghost" {
+  if (link.current) {
+    return "secondary";
+  }
+
+  return "ghost";
+}
+
+function currentPage(link: FilterLink): "page" | undefined {
+  if (link.current) {
+    return "page";
+  }
+
+  return undefined;
+}
+
+/* "3 active clients", "1 archived client", "4 clients". */
+function countLabel(data: ClientsData): string {
+  const count = data.clients.length;
+  const noun = count === 1 ? "client" : "clients";
+
+  if (data.filter === ClientFilter.All) {
+    return `${count} ${noun}`;
+  }
+
+  return `${count} ${data.filter} ${noun}`;
+}
+
+function rows(data: ClientsData): ClientRow[] {
+  return data.clients.map((client) => ({
+    id: client.id,
+    client,
+    amounts: amountsOf(data.amounts, client.id),
+  }));
+}
+
+function place(client: Client): string {
+  return cityAndRegion(client) || NONE;
+}
+
+function amount(data: ClientsData, cents: number): string {
+  if (!data.hasAmounts) {
+    return NONE;
+  }
+
+  return formatMoney(cents, data.currency);
+}
+
+function isActive(client: Client): boolean {
+  return client.status === ClientStatus.Active;
+}
+
+function emptyTitle(data: ClientsData): string {
+  if (data.filter === ClientFilter.Archived) {
+    return "No archived clients";
+  }
+
+  return "No clients yet";
+}
+
+function emptyDescription(data: ClientsData): string {
+  if (data.filter === ClientFilter.Archived) {
+    return "A client you archive is listed here, with its contacts and its history.";
+  }
+
+  return "Add the first company or person you work for, with the hourly rate you bill.";
+}
+
+function openAdd(form: ClientFormState): void {
+  Object.assign(form, blankClientForm());
+  form.open = true;
+}
+
+/**
+ * The clients of the business: a filter by status, a table with each
+ * client's rate, terms, unbilled work and what it owes, a row of totals, and
+ * a dialog that adds a client. data is what load() returns.
+ */
+<Clients (
+  data: ClientsData,
+  private form: ClientFormState = blankClientForm(),
+)>
+  <div class="work-clients-clients stack is-xl">
+    <header class="cluster is-lg justify-between items-end">
+      <div class="stack is-xs">
+        <p class="eyebrow">Work</p>
+        <h1>Clients</h1>
+        <p class="lede">{countLabel(data)}</p>
+      </div>
+
+      <Button variant="primary" onclick={() => openAdd(form)}>
+        <Icon name="plus" />
+        Add client
+      </Button>
+    </header>
+
+    <nav class="cluster is-xs" aria-label="Clients by status">
+      <ButtonLink
+        e:for={link of filterLinks(data)}
+        href={link.href}
+        variant={linkVariant(link)}
+        size="sm"
+        aria-current={currentPage(link)}
+      >
+        {link.label}
+      </ButtonLink>
+    </nav>
+
+    <Table e:if={data.clients.length > 0} label="Clients">
+      <table>
+        <thead>
+          <tr>
+            <TableHead>Client</TableHead>
+            <TableHead>City</TableHead>
+            <TableHead align="end">Hourly rate</TableHead>
+            <TableHead>Terms</TableHead>
+            <TableHead align="end">Unbilled</TableHead>
+            <TableHead align="end">Owes</TableHead>
+            <TableHead>Status</TableHead>
+          </tr>
+        </thead>
+        <tbody>
+          <tr e:for={row of rows(data)}>
+            <TableCell>
+              <a class="link-action" href={clientUrl(row.client.id, data.path)}>{row.client.name}</a>
+            </TableCell>
+            <TableCell>{place(row.client)}</TableCell>
+            <TableCell align="end">{formatRate(row.client.defaultRateCents, data.currency)}</TableCell>
+            <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
+            <TableCell align="end">{amount(data, row.amounts.unbilledCents)}</TableCell>
+            <TableCell align="end">{amount(data, row.amounts.owedCents)}</TableCell>
+            <TableCell>
+              <Badge e:if={isActive(row.client)} variant="success" dot>Active</Badge>
+              <Badge e:else variant="neutral">Archived</Badge>
+            </TableCell>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="work-clients-clients-total">
+            <TableHead scope="row" colspan={4}>Total</TableHead>
+            <TableCell align="end">{amount(data, totalAmounts(data.amounts).unbilledCents)}</TableCell>
+            <TableCell align="end">{amount(data, totalAmounts(data.amounts).owedCents)}</TableCell>
+            <TableCell></TableCell>
+          </tr>
+        </tfoot>
+      </table>
+    </Table>
+
+    <Empty
+      e:else
+      variant="outline"
+      class="flex-none"
+      title={emptyTitle(data)}
+      description={emptyDescription(data)}
+    >
+      <Icon slot="icon" name="user" />
+      <EmptyContent>
+        <Button variant="primary" onclick={() => openAdd(form)}>Add client</Button>
+      </EmptyContent>
+    </Empty>
+
+    <ClientForm {form} onSaved={(client) => redirect(clientUrl(client.id, data.path))} />
+  </div>
+</Clients>

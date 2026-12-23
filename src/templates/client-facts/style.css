@@ -1,0 +1,16 @@
+@layer templates {
+  .work-clients-facts {
+    font-style: normal;
+  }
+
+  .work-clients-facts-name {
+    margin: 0;
+    color: var(--ink);
+    font-weight: var(--weight-semibold);
+  }
+
+  .work-clients-facts-line {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+}

@@ -1,0 +1,30 @@
+import "./style.css";
+import { Client, addressLines } from "../../models";
+
+/** One line of the address, with an id an e:for keys it by. */
+interface FactLine {
+  id: number;
+  text: string;
+}
+
+function lines(client: Client): FactLine[] {
+  return addressLines(client).map((text, id) => ({ id, text }));
+}
+
+/**
+ * Who a client is, as the head of an invoice prints it: the name, the
+ * address one line at a time, and the billing email. A line the client has
+ * no text for is left out.
+ */
+<ClientFacts (
+  client: Client,
+  class: string = "",
+)>
+  <address class={["work-clients-facts", "stack", "is-xs", class]}>
+    <p class="work-clients-facts-name">{client.name}</p>
+    <p e:for={line of lines(client)} class="work-clients-facts-line">{line.text}</p>
+    <p e:if={client.billingEmail} class="work-clients-facts-line">
+      <a href={`mailto:${client.billingEmail}`}>{client.billingEmail}</a>
+    </p>
+  </address>
+</ClientFacts>
