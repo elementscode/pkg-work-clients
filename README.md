@@ -167,9 +167,10 @@ page around it.
 | `clients` | `<Clients>` | `ClientsData` | `/clients` | Clients | `user` | `authorize(Read)`. It reads `?status=` from the query (`active`, the default, `archived` or `all`), `?q=` (text a client's name holds) and `?page=`. |
 | `client` | `<Client>` | `ClientData` | `/clients/:id` | none | none | `authorize(Read)`. It reads `req.params.id` and throws a `NotFoundError` when no client has the id. |
 
-Each page's heading is `data.title`: "Clients" on the clients page and the
-client's name on the client page. An app that names the page differently in
-its menu sets `data.title` to the menu's label before it renders the template.
+The heading of the clients page is `data.title`, which `load` returns as
+"Clients". An app that names the page differently in its menu sets
+`data.title` to the menu's label before it renders the template. The heading
+of the client page is the client's name.
 
 The clients page reads one page of 50 clients from the database, by name. A
 page number past the last page shows the last page. The search, the status
