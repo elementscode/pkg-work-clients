@@ -21,6 +21,7 @@ import {
   addressLines,
   amountsOf,
   cityAndRegion,
+  findAmounts,
   clientUrl,
   clientsUrl,
   formatMoney,
@@ -100,7 +101,7 @@ const SECTIONS: ClientSection[] = [
 ];
 
 test("pages", () => {
-  test("the clients load lists active clients by name with a zero amount each when the app has no amounts hook", () => {
+  test("the clients load lists active clients by name, with no amounts when the app has no amounts hook", () => {
     configure({ path: "/crm", currency: "EUR" }, { authorize: () => {} });
 
     const studio = northwind();
@@ -117,10 +118,7 @@ test("pages", () => {
     equal(data.clients.map((client) => client.id), [alder.id, studio.id]);
     equal(data.hasAmounts, false);
 
-    equal(data.amounts, [
-      { clientId: alder.id, owedCents: 0, unbilledCents: 0 },
-      { clientId: studio.id, owedCents: 0, unbilledCents: 0 },
-    ]);
+    equal(data.amounts, []);
   });
 
   test("the clients load reads the filter from the query's status", () => {
@@ -143,7 +141,7 @@ test("pages", () => {
     equal(parseFilter(["archived"]), ClientFilter.Active);
   });
 
-  test("the clients load takes each client's amounts from the app's hook, and 0 for a client it leaves out", () => {
+  test("the clients load takes each client's amounts from the app's hook, and no row for a client it leaves out", () => {
     let asked = "never";
 
     configure({}, {
@@ -162,10 +160,72 @@ test("pages", () => {
     equal(asked, "every client");
     equal(data.hasAmounts, true);
 
-    equal(data.amounts, [
-      { clientId: alder.id, owedCents: 0, unbilledCents: 0 },
-      { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 },
-    ]);
+    equal(data.clients.map((client) => client.id), [alder.id, studio.id]);
+    equal(data.amounts, [{ clientId: studio.id, owedCents: 250000, unbilledCents: 90000 }]);
+  });
+
+  test("the clients page shows a dash for a client the hook gave no row, $0.00 for a row of 0, and totals the rows given", () => {
+    configure({}, {
+      authorize: () => {},
+      amounts: () => [
+        { clientId: studio.id, owedCents: 250000, unbilledCents: 0 },
+        { clientId: "a client that is not listed", owedCents: 99900, unbilledCents: 99900 },
+      ],
+    });
+
+    const studio = northwind();
+
+    saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+
+    const page = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
+    const alderRow = page.slice(page.indexOf("Alder Dental"), page.indexOf("Northwind Studio"));
+    const studioRow = page.slice(page.indexOf("Northwind Studio"), page.indexOf("Total"));
+    const totalRow = page.slice(page.indexOf("Total"));
+
+    equal(alderRow.split("–").length - 1, 3, "a dash for the city, the unbilled work and what is owed");
+    assert(!alderRow.includes("$0.00"), "a client with no row shows no zero");
+    assert(studioRow.includes("$0.00"), "a row of 0 unbilled shows $0.00");
+    assert(studioRow.includes("$2,500.00"), "a row's owed amount is shown");
+    assert(totalRow.includes("$2,500.00"), "the total is the one row given");
+    assert(totalRow.includes("$0.00"), "the unbilled total is the one row's 0");
+    assert(!page.includes("$999.00"), "a row for a client that is not listed is not counted");
+  });
+
+  test("the pages show a dash for every amount when the hook returns no rows", () => {
+    configure({}, { authorize: () => {}, amounts: () => [] });
+
+    const studio = northwind();
+    const list = clientsLoad(request({}), RESPONSE);
+    const one = clientLoad(request({ id: studio.id }), RESPONSE);
+
+    equal(list.hasAmounts, true);
+    equal(list.amounts, []);
+    equal(one.hasAmounts, true);
+    equal(one.amounts, null);
+
+    const listPage = new Clients({ data: list }).toHtml();
+    const onePage = new Client({ data: one }).toHtml();
+    const totalRow = listPage.slice(listPage.indexOf("Total"));
+
+    assert(!listPage.includes("$0.00"), "the list writes no amount as zero");
+    equal(totalRow.split("–").length - 1, 2, "the totals row shows a dash for both amounts");
+    assert(!onePage.includes("$0.00"), "the client page writes no amount as zero");
+    equal(onePage.split("–").length - 1, 2, "the two amount cards show a dash");
+    assert(onePage.includes("$150.00/hr"), "the hourly rate is still shown");
+  });
+
+  test("the client page shows $0.00 for a row of 0 from the hook", () => {
+    configure({}, {
+      authorize: () => {},
+      amounts: (clientId?: string) => [{ clientId: clientId ?? "", owedCents: 0, unbilledCents: 0 }],
+    });
+
+    const one = clientLoad(request({ id: northwind().id }), RESPONSE);
+    const page = new Client({ data: one }).toHtml();
+
+    equal(one.amounts?.owedCents, 0);
+    equal(page.split("$0.00").length - 1, 2, "both amount cards show $0.00");
+    assert(!page.includes("–"), "no dash is shown");
   });
 
   test("async amounts and sections hooks have their values in the loads and on the pages", () => {
@@ -274,7 +334,7 @@ test("pages", () => {
     equal(data.client, studio);
     equal(data.contacts, [ana]);
     equal(data.hasAmounts, false);
-    equal(data.amounts, { clientId: studio.id, owedCents: 0, unbilledCents: 0 });
+    equal(data.amounts, null);
     equal(data.sections, []);
   });
 
@@ -441,6 +501,9 @@ test("pages", () => {
 
     equal(amountsOf(amounts, "b"), { clientId: "b", owedCents: 250, unbilledCents: 10 });
     equal(amountsOf(amounts, "c"), { clientId: "c", owedCents: 0, unbilledCents: 0 });
+    equal(findAmounts(amounts, "b"), { clientId: "b", owedCents: 250, unbilledCents: 10 });
+    equal(findAmounts(amounts, "c"), null);
+    equal(findAmounts([], "a"), null);
     equal(totalAmounts(amounts), { clientId: "", owedCents: 350, unbilledCents: 15 });
     equal(totalAmounts([]), { clientId: "", owedCents: 0, unbilledCents: 0 });
   });

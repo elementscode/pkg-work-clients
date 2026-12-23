@@ -24,10 +24,13 @@ export interface ClientData {
   /** The client's contacts: the primary contact first, then by name. */
   contacts: Contact[];
 
-  /** What the client owes and has unbilled. */
-  amounts: ClientAmounts;
+  /**
+   * What the client owes and has unbilled, or null when the app's amounts
+   * hook returned no row for the client. The page shows a dash for null.
+   */
+  amounts: ClientAmounts | null;
 
-  /** False when the app passed no amounts hook. The page then shows a dash for each amount. */
+  /** False when the app passed no amounts hook. amounts is then null. */
   hasAmounts: boolean;
 
   /** The sections the app's sections hook adds, in the order the page shows them. */

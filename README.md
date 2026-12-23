@@ -62,7 +62,7 @@ interface WorkClientsHooks {
 | Hook | When the package calls it |
 |---|---|
 | `authorize` | First in each page's `load` and in each `@rpc` function, with the action the function performs. The hook throws to refuse. The package waits for a promise the hook returns. With no hook, each of those functions throws a `ForbiddenError`. |
-| `amounts` | In each page's `load`. With no argument it returns one row for each client. With a `clientId` it returns that client's one row. A client with no row has amounts of 0. With no hook, the pages show a dash in place of each amount. |
+| `amounts` | In each page's `load`. With no argument it returns one row for each client. With a `clientId` it returns that client's one row. For a client with no row, both pages show a dash for Unbilled and Owes, and the clients page leaves that client out of the totals. A hook can return `[]` for a person who may not see money, and every amount is then a dash. A row with 0 shows `$0.00`. With no hook, every amount is a dash. |
 | `sections` | In the client page's `load`, with the client. It returns the cards the page shows after the contacts, in order. |
 | `onSaved` | After `saveClient`, `archiveClient` and `restoreClient` write a client, inside the same `db.tx()`, with the written row. A throw in the hook rolls the write back. |
 
@@ -129,6 +129,7 @@ functions, which also run in the browser.
 | `termsLabel(days): string` | `"Net 30"`, and `"Due on receipt"` for 0. |
 | `clientUrl(id, path?): string` | The path of one client's page. |
 | `clientsUrl(filter, path?): string` | The path of the clients page with a filter. |
+| `findAmounts(amounts, clientId): ClientAmounts \| null` | One client's row, or null when the list has none for the client. |
 | `amountsOf(amounts, clientId): ClientAmounts` | One client's row, or amounts of 0. |
 | `totalAmounts(amounts): ClientAmounts` | The sum of every row. |
 | `sortContacts(contacts): Contact[]` | The contacts with the primary contact first, then by name. |
@@ -148,7 +149,9 @@ page around it.
 | `client` | `<Client>` | `ClientData` | `/clients/:id` | none | none | `authorize(Read)`. It reads `req.params.id` and throws a `NotFoundError` when no client has the id. |
 
 The clients page lists each client with its city, hourly rate, terms,
-unbilled work, what it owes and its status, and totals the two amounts. The
+unbilled work, what it owes and its status, and totals the two amounts.
+`ClientsData.amounts` holds the hook's row for each listed client that has
+one, and `ClientData.amounts` is the client's row or null. The
 Add client button opens a dialog, and a saved client opens on its own page.
 
 The client page shows the client's name and status with Edit and Archive,

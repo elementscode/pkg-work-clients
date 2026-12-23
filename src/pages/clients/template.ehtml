@@ -12,7 +12,7 @@ import {
   ClientAmounts,
   ClientFilter,
   ClientStatus,
-  amountsOf,
+  findAmounts,
   cityAndRegion,
   clientUrl,
   clientsUrl,
@@ -23,7 +23,7 @@ import {
 } from "../../models";
 import { ClientForm } from "../../templates/client-form";
 
-/* Shown where a client has no value: no city, or no amounts hook in the app. */
+/* Shown where a client has no value: no city, or no row from the app's amounts hook. */
 const NONE = "–";
 
 /** One link of the filter above the table. */
@@ -34,11 +34,11 @@ interface FilterLink {
   current: boolean;
 }
 
-/** One row of the table: a client and its amounts. */
+/** One row of the table: a client and its amounts, null when the app gave none. */
 interface ClientRow {
   id: string;
   client: Client;
-  amounts: ClientAmounts;
+  amounts: ClientAmounts | null;
 }
 
 const FILTERS: [ClientFilter, string][] = [
@@ -88,7 +88,7 @@ function rows(data: ClientsData): ClientRow[] {
   return data.clients.map((client) => ({
     id: client.id,
     client,
-    amounts: amountsOf(data.amounts, client.id),
+    amounts: findAmounts(data.amounts, client.id),
   }));
 }
 
@@ -96,19 +96,33 @@ function place(client: Client): string {
   return cityAndRegion(client) || NONE;
 }
 
-function amount(data: ClientsData, cents: number): string {
-  if (!data.hasAmounts) {
+function unbilled(data: ClientsData, amounts: ClientAmounts | null): string {
+  if (!amounts) {
     return NONE;
   }
 
-  return formatMoney(cents, data.currency);
+  return formatMoney(amounts.unbilledCents, data.currency);
+}
+
+function owed(data: ClientsData, amounts: ClientAmounts | null): string {
+  if (!amounts) {
+    return NONE;
+  }
+
+  return formatMoney(amounts.owedCents, data.currency);
 }
 
 function rate(data: ClientsData, client: Client): string {
   return formatRate(client.defaultRateCents, data.currency);
 }
 
-function total(data: ClientsData): ClientAmounts {
+/* The sum of the amounts the app gave. Null when it gave none, so the
+   totals row shows a dash and not $0.00. */
+function total(data: ClientsData): ClientAmounts | null {
+  if (data.amounts.length === 0) {
+    return null;
+  }
+
   return totalAmounts(data.amounts);
 }
 
@@ -195,8 +209,8 @@ function openAdd(form: ClientFormState): void {
             <TableCell>{place(row.client)}</TableCell>
             <TableCell align="end">{rate(data, row.client)}</TableCell>
             <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
-            <TableCell align="end">{amount(data, row.amounts.unbilledCents)}</TableCell>
-            <TableCell align="end">{amount(data, row.amounts.owedCents)}</TableCell>
+            <TableCell align="end">{unbilled(data, row.amounts)}</TableCell>
+            <TableCell align="end">{owed(data, row.amounts)}</TableCell>
             <TableCell>
               <Badge e:if={isActive(row.client)} variant="success" dot>Active</Badge>
               <Badge e:else variant="neutral">Archived</Badge>
@@ -206,8 +220,8 @@ function openAdd(form: ClientFormState): void {
         <tfoot>
           <tr class="work-clients-clients-total">
             <TableHead scope="row" colspan={4}>Total</TableHead>
-            <TableCell align="end">{amount(data, total(data).unbilledCents)}</TableCell>
-            <TableCell align="end">{amount(data, total(data).owedCents)}</TableCell>
+            <TableCell align="end">{unbilled(data, total(data))}</TableCell>
+            <TableCell align="end">{owed(data, total(data))}</TableCell>
             <TableCell></TableCell>
           </tr>
         </tfoot>

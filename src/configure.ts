@@ -31,8 +31,10 @@ export interface WorkClientsHooks {
   /**
    * What each client owes on invoices and the value of its unbilled work,
    * which the app adds up from other packages. With a clientId it returns
-   * that client's one row. A client it returns no row for has amounts of 0.
-   * With no hook, the pages show a dash in place of each amount.
+   * that client's one row. The pages show a dash for a client it returns no
+   * row for and leave that client out of the totals, so a hook can return
+   * no rows for a person who may not see money. A row with 0 shows $0.00.
+   * With no hook, the pages show a dash in place of every amount.
    */
   amounts?: (clientId?: string) => ClientAmounts[] | Promise<ClientAmounts[]>;
 

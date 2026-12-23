@@ -20,10 +20,14 @@ export interface ClientsData {
   /** The listed clients, by name. */
   clients: Client[];
 
-  /** What each listed client owes and has unbilled, one row per client in the same order. */
+  /**
+   * What the listed clients owe and have unbilled: the row the app's amounts
+   * hook returned for each client that has one. The page shows a dash for a
+   * client with no row and leaves it out of the totals.
+   */
   amounts: ClientAmounts[];
 
-  /** False when the app passed no amounts hook. The page then shows a dash for each amount. */
+  /** False when the app passed no amounts hook. No client then has a row in amounts. */
   hasAmounts: boolean;
 }
 

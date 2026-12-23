@@ -36,7 +36,7 @@ import { archiveClient, deleteContact, restoreClient, saveContact } from "../../
 import { ClientFacts } from "../../templates/client-facts";
 import { ClientForm } from "../../templates/client-form";
 
-/* Shown in place of an amount when the app passed no amounts hook. */
+/* Shown in place of an amount when the app's amounts hook gave no row for the client. */
 const NONE = "–";
 
 /** What the page changes after it loads. */
@@ -131,12 +131,20 @@ function toggleLabel(client: ClientRow): string {
   return "Restore";
 }
 
-function amount(data: ClientData, cents: number): string {
-  if (!data.hasAmounts) {
+function owed(data: ClientData): string {
+  if (!data.amounts) {
     return NONE;
   }
 
-  return formatMoney(cents, data.currency);
+  return formatMoney(data.amounts.owedCents, data.currency);
+}
+
+function unbilled(data: ClientData): string {
+  if (!data.amounts) {
+    return NONE;
+  }
+
+  return formatMoney(data.amounts.unbilledCents, data.currency);
 }
 
 function hasBillingDetails(client: ClientRow): boolean {
@@ -292,12 +300,12 @@ function removeContact(state: ClientState, contact: Contact): void {
     <div class="stat-cards">
       <StatCard
         label="Owes"
-        value={amount(data, data.amounts.owedCents)}
+        value={owed(data)}
         note="On invoices not yet paid"
       />
       <StatCard
         label="Unbilled"
-        value={amount(data, data.amounts.unbilledCents)}
+        value={unbilled(data)}
         note="Work not yet on an invoice"
       />
       <StatCard

@@ -10,7 +10,7 @@ import {
   NewClient,
   NewContact,
   WorkClientsAction,
-  amountsOf,
+  findAmounts,
 } from "./models";
 
 /* The shape of a row id. Any other text names no row, and is refused here
@@ -553,8 +553,8 @@ export function clientOptions(): ClientOption[] {
 }
 
 /**
- * Whether the app passed an amounts hook. Without one the pages show a dash
- * in place of each amount.
+ * Whether the app passed an amounts hook. Without one no client has
+ * amounts, and the pages show a dash in place of each.
  *
  * @server
  */
@@ -563,31 +563,41 @@ export function hasAmounts(): boolean {
 }
 
 /**
- * What each of the clients owes and has unbilled, one row per client in the
- * order given, from the app's amounts hook. A client the hook returns no
- * row for, and every client when there is no hook, has amounts of 0.
+ * What the clients owe and have unbilled, from the app's amounts hook: the
+ * hook's row for each of the clients that has one, in the order of the
+ * clients. A client the hook returns no row for has no row here, and with no
+ * hook there are no rows.
  *
  * @server
  */
 export function amountsFor(clients: Client[]): ClientAmounts[] {
   const amounts = workClientsHooks().amounts;
   const rows = amounts ? settle(amounts()) : [];
+  const found: ClientAmounts[] = [];
 
-  return clients.map((client) => amountsOf(rows, client.id));
+  for (const client of clients) {
+    const row = findAmounts(rows, client.id);
+
+    if (row) {
+      found.push(row);
+    }
+  }
+
+  return found;
 }
 
 /**
  * What one client owes and has unbilled, from the app's amounts hook called
- * with the client's id. Amounts of 0 when the hook returns no row for it or
+ * with the client's id. Null when the hook returns no row for the client or
  * there is no hook.
  *
  * @server
  */
-export function amountsForClient(clientId: string): ClientAmounts {
+export function amountsForClient(clientId: string): ClientAmounts | null {
   const amounts = workClientsHooks().amounts;
   const rows = amounts ? settle(amounts(clientId)) : [];
 
-  return amountsOf(rows, clientId);
+  return findAmounts(rows, clientId);
 }
 
 /**

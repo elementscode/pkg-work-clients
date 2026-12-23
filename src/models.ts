@@ -224,6 +224,15 @@ export function noAmounts(clientId: string): ClientAmounts {
   return { clientId, owedCents: 0, unbilledCents: 0 };
 }
 
+/**
+ * The amounts of one client out of a list, or null when the list has no row
+ * for it. The pages show a dash for null, because no row means the amounts
+ * are not known, which is different from amounts of 0.
+ */
+export function findAmounts(amounts: ClientAmounts[], clientId: string): ClientAmounts | null {
+  return amounts.find((each) => each.clientId === clientId) ?? null;
+}
+
 /** The amounts of one client out of a list, and zeros when the list has none for it. */
 export function amountsOf(amounts: ClientAmounts[], clientId: string): ClientAmounts {
   return amounts.find((each) => each.clientId === clientId) ?? noAmounts(clientId);
