@@ -29,6 +29,10 @@ function saveLabel(form: ClientFormState): string {
    A refused one keeps the dialog open with a message under each field that
    is wrong. */
 function save(form: ClientFormState, onSaved: (client: Client) => void): void {
+  if (form.saving) {
+    return;
+  }
+
   form.saving = true;
   form.error = "";
 

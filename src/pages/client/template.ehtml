@@ -233,6 +233,10 @@ function archiveTitle(client: ClientRow): string {
 
 /* Archives an active client and restores an archived one. */
 function toggleStatus(state: ClientState): void {
+  if (state.changingStatus) {
+    return;
+  }
+
   state.changingStatus = true;
   state.error = "";
 
@@ -279,6 +283,10 @@ function contactSaveLabel(form: ContactFormState): string {
 /* Saves the contact form, then puts the contact in the list. */
 function saveContactForm(state: ClientState): void {
   const form = state.contactForm;
+
+  if (form.saving) {
+    return;
+  }
 
   form.saving = true;
   form.error = "";
