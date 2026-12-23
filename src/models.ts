@@ -244,21 +244,14 @@ export function amountsOf(amounts: ClientAmounts[], clientId: string): ClientAmo
   return amounts.find((each) => each.clientId === clientId) ?? noAmounts(clientId);
 }
 
-/** The page of one client. path is where the app routes the clients page. */
-export function clientUrl(id: string, path: string = "/clients"): string {
-  return `${path}/${id}`;
-}
-
 /**
- * The clients page listing the clients of a filter. With a query, only the
- * clients whose name holds it. With a page after the first, that page.
+ * The query string that makes the clients page list the clients of a
+ * filter, such as "?status=all&q=north&page=3". With a query, only the
+ * clients whose name holds it. With a page after the first, that page. It
+ * is a relative link, which the browser resolves against the address of the
+ * clients page it is on.
  */
-export function clientsUrl(
-  filter: ClientFilter,
-  path: string = "/clients",
-  query: string = "",
-  page: number = 1,
-): string {
+export function clientsQuery(filter: ClientFilter, query: string = "", page: number = 1): string {
   const params = new URLSearchParams({ status: filter });
 
   if (query !== "") {
@@ -269,7 +262,7 @@ export function clientsUrl(
     params.set("page", String(page));
   }
 
-  return `${path}?${params.toString()}`;
+  return `?${params.toString()}`;
 }
 
 /** The page a ?page= value names, counted from 1. Page 1 when it names none. */

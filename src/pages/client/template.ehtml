@@ -1,5 +1,5 @@
 import "./style.css";
-import type { ClientData } from "./index";
+import type { ClientData, ClientLinks } from "./index";
 import { ValidationError } from "@elements/app";
 import {
   AlertDialog,
@@ -368,10 +368,12 @@ function removeContact(state: ClientState): void {
  * The page of one client: its name and status with Edit and Archive, what
  * it owes and has unbilled, its rate and terms, its billing details, its
  * contacts, then each section the app added. Anything in the default slot
- * is drawn after the sections. data is what load() returns.
+ * is drawn after the sections. data is what load() returns. links is the
+ * address of the clients page, which the app's page passes.
  */
 <Client (
   data: ClientData,
+  links: ClientLinks,
   private state: ClientState = {
     client: data.client,
     contacts: data.contacts,
@@ -387,7 +389,7 @@ function removeContact(state: ClientState): void {
 )>
   <div class="work-clients-client stack is-xl">
     <div class="stack is-sm">
-      <PageHeader label="Client" title={state.client.name} backHref={data.path} backText="Clients">
+      <PageHeader label="Client" title={state.client.name} backHref={links.clients} backText="Clients">
         <Badge e:if={isActive(state.client)} slot="badge" variant="success" dot>Active</Badge>
         <Badge e:else slot="badge" variant="neutral">Archived</Badge>
 

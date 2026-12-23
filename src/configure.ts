@@ -5,9 +5,6 @@ import { Client, ClientAmounts, ClientSection, WorkClientsAction } from "./model
  * Plain values from the app's config.jsoc, passed as `config.workClients`.
  */
 export interface WorkClientsOptions {
-  /** The path the app routes the clients page at. Links in the pages start with it. */
-  path?: string;
-
   /** The currency of every rate and amount, as an ISO 4217 code such as "USD". */
   currency?: string;
 }
@@ -57,7 +54,6 @@ export interface WorkClientsHooks {
 }
 
 const DEFAULTS: Required<WorkClientsOptions> = {
-  path: "/clients",
   currency: "USD",
 };
 

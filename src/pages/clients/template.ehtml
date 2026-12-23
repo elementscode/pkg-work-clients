@@ -1,5 +1,5 @@
 import "./style.css";
-import type { ClientsData } from "./index";
+import type { ClientsData, ClientsLinks } from "./index";
 import { redirect } from "@elements/app";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
@@ -18,8 +18,7 @@ import {
   ClientStatus,
   findAmounts,
   cityAndRegion,
-  clientUrl,
-  clientsUrl,
+  clientsQuery,
   formatMoney,
   formatRate,
   termsLabel,
@@ -117,8 +116,10 @@ interface PendingFilter {
   status: string;
 }
 
+/* A page of the list as a link relative to the address the page is at:
+   the query and the list's id, with no path. */
 function pageUrl(data: ClientsData, page: number): string {
-  return `${clientsUrl(data.filter, data.path, data.query, page)}#${LIST_ID}`;
+  return `${clientsQuery(data.filter, data.query, page)}#${LIST_ID}`;
 }
 
 function openAdd(form: ClientFormState): void {
@@ -132,10 +133,12 @@ function openAdd(form: ClientFormState): void {
  * owes, a row of totals for every client the search and the filter match,
  * and a dialog that adds a client. The search, the status and the page are
  * in the address, and the server reads each page. data is what load()
- * returns.
+ * returns. links is the address of each client's page, which the app's
+ * page passes.
  */
 <Clients (
   data: ClientsData,
+  links: ClientsLinks,
   private form: ClientFormState = blankClientForm(),
   private pending: PendingFilter = { query: data.query, status: data.filter },
 )>
@@ -162,7 +165,7 @@ function openAdd(form: ClientFormState): void {
     >
       <ToolbarForm
         slot="toolbar"
-        action={`${data.path}#${LIST_ID}`}
+        action={`#${LIST_ID}`}
         label="Filter clients"
         summary={countLabel(data)}
       >
@@ -194,7 +197,7 @@ function openAdd(form: ClientFormState): void {
           <tbody>
             <tr e:for={row of rows(data)}>
               <TableCell>
-                <a class="link-action" href={clientUrl(row.client.id, data.path)}>
+                <a class="link-action" href={links.client(row.client.id)}>
                   {row.client.name}
                 </a>
               </TableCell>
@@ -230,6 +233,6 @@ function openAdd(form: ClientFormState): void {
       </Button>
     </TableFrame>
 
-    <ClientForm {form} onSaved={(client) => redirect(clientUrl(client.id, data.path))} />
+    <ClientForm {form} onSaved={(client) => redirect(links.client(client.id))} />
   </div>
 </Clients>

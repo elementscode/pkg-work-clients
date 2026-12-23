@@ -3,13 +3,19 @@ import { allowed, authorize, readSections, workClientsOptions } from "../../conf
 import { Client, ClientAmounts, ClientSection, Contact, WorkClientsAction } from "../../models";
 import { amountsForClient, clientWithoutRate, findClient, hasAmounts, listContacts } from "../../services";
 
+/**
+ * The links of the page of one client, which the app's page passes to the
+ * template as `links`.
+ */
+export interface ClientLinks {
+  /** The address of the clients page, for the link back to the list. */
+  clients: string;
+}
+
 /** What the page of one client shows. */
 export interface ClientData {
   /** The page's title, for the app's <title>: the client's name. */
   title: string;
-
-  /** Where the app routes the clients page. Links in the page start with it. */
-  path: string;
 
   /** The currency of every rate and amount, such as "USD". */
   currency: string;
@@ -44,8 +50,9 @@ export interface ClientData {
 }
 
 /**
- * Loads the page of the client whose id is `req.params.id`. An app routes
- * it at `<path>/:id`. It throws a NotFoundError when no client has the id.
+ * Loads the page of the client whose id is `req.params.id`, so an app's
+ * route for it has an `:id`. It throws a NotFoundError when no client has
+ * the id.
  * It has a route's signature, so an app's route passes its own req and res.
  *
  * @server
@@ -58,7 +65,6 @@ export default function load(req: Request, res: Response): ClientData {
 
   return {
     title: client.name,
-    path: workClientsOptions().path,
     currency: workClientsOptions().currency,
     client: canReadAmounts ? client : clientWithoutRate(client),
     contacts: listContacts(client.id),

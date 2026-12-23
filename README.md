@@ -24,20 +24,19 @@ elements install @elements/work-clients
 
 ### Config Keys
 
-The package reads one section of the app's `config.jsoc`. Both keys have a
-default and work in development and in production as written here. No key
-holds a secret.
+The package reads one section of the app's `config.jsoc`. The one key has a
+default and works in development and in production as written here. It holds
+no secret.
 
 ```jsoc config.jsoc
 workClients: {
-  path: "/b/clients",
   currency: "USD",
 },
 ```
 
-`path` is the path the clients page is routed at, and every link in the two
-pages starts with it. `currency` is the ISO 4217 code of every rate and
-amount the pages show.
+`currency` is the ISO 4217 code of every rate and amount the pages show. No
+key holds a path. The app's `index.ts` routes the two pages, and each app
+page passes the links its package template needs.
 
 ### Setup
 
@@ -62,8 +61,16 @@ workClients.configure(config.workClients, {
 The package has two pages: the clients page and the page of one client. Each
 is a page of the app, which holds `<html>` and the app's layout. This is the
 clients page of `apps/services`. `shellFor`, `Shell`, `SiteLayout` and the
-favicon are files of that scaffold. The page of one client is written the same way
-with `pages/client`, `ClientData` and `<Client {data} />`.
+favicon are files of that scaffold.
+
+Each package template takes a required `links` attribute with the address of
+every other page it links to. The app writes those addresses in its own
+template, so the app's files show where each link goes, and a page with a
+link left out is a compile error. `<Clients>` takes `ClientsLinks`: `client`
+is a function from a client's id to the address of that client's page. The
+page of one client is written the same way with `pages/client`, `ClientData`
+and `<Client {data} links={{ clients: "/b/clients" }} />`, where `clients` is
+the address of the clients page.
 
 ```ts app/pages/clients/list/index.ts
 import { Request, Response } from "@elements/app";
@@ -98,14 +105,19 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
   </head>
   <body>
     <SiteLayout {shell} active="clients">
-      <Clients {data} />
+      <Clients
+        {data}
+        links={{
+          client: (id) => `/b/clients/${id}`,
+        }}
+      />
     </SiteLayout>
   </body>
 </html>
 ```
 
-The routes go in `index.ts`. The clients page is at the `path` key and the
-page of one client is at `<path>/:id`.
+The routes go in `index.ts`, at the paths the app chooses. The route of the
+page of one client has an `:id`, which that page's `load` reads.
 
 ```ts index.ts
 import clients from "#app/pages/clients/list";
@@ -208,7 +220,6 @@ work and invoices. This is the function with the first of the four, the
 client's projects from `@elements/work-tasks`:
 
 ```ts app/shared/work/clients.ts
-import config from "#config";
 import * as workTasks from "@elements/work-tasks";
 import { formatHours } from "@elements/work-tasks/models";
 import type { Client, ClientSection } from "@elements/work-clients/models";
@@ -222,17 +233,15 @@ function words(label: string): string {
 
 /** @server */
 export function clientSections(client: Client): ClientSection[] {
-  const work = config.workTasks.path;
-
   const sections: ClientSection[] = [
     {
       title: "Projects",
-      href: `${work}/projects?client=${client.id}`,
+      href: `/b/work/projects?client=${client.id}`,
       hrefLabel: "All projects",
       columns: [{ label: "Project" }, { label: "Status" }, { label: "Open tasks", align: "end" }, { label: "Hours", align: "end" }],
       rows: workTasks.listProjects({ clientId: client.id }).map((project) => {
         return {
-          href: `${work}/projects/${project.id}`,
+          href: `/b/work/projects/${project.id}`,
           cells: [project.name, words(project.status), String(project.openTaskCount), formatHours(project.minutes)],
         };
       }),
@@ -308,7 +317,6 @@ job worker and tests all run.
 function configure(opts?: WorkClientsOptions, hooks?: WorkClientsHooks): void;
 
 interface WorkClientsOptions {
-  path?: string;      // default "/clients"
   currency?: string;  // default "USD"
 }
 
@@ -322,7 +330,6 @@ interface WorkClientsHooks {
 
 | Option | What it sets |
 |---|---|
-| `path` | The path the app routes the clients page at. Every link in the two pages starts with it, and the page of one client is at `<path>/<id>`. |
 | `currency` | The ISO 4217 code of every rate and amount the pages show. |
 
 | Hook | When the package calls it |
@@ -350,8 +357,8 @@ interface ClientSection {
 ```
 
 The page draws each section as a card with a table. The first cell of a row
-that has an `href` is a link to it. The package uses a section's hrefs as
-given and does not put `path` before them.
+that has an `href` is a link to it. The app's hook writes each `href`, and
+the page puts that `href` in the link unchanged.
 
 The package waits for every hook. A hook can be an `async` function that
 reads the app's database.
@@ -411,8 +418,7 @@ functions, which also run in the browser.
 | `formatMoney(cents, currency?): string` | `"$1,250.00"`. |
 | `formatRate(cents, currency?): string` | `"$150.00/hr"`. |
 | `termsLabel(days): string` | `"Net 30"`, and `"Due on receipt"` for 0. |
-| `clientUrl(id, path?): string` | The path of one client's page. |
-| `clientsUrl(filter, path?, query?, page?): string` | The path of the clients page with a filter, a search and a page: `/clients?status=all&q=north&page=3`. |
+| `clientsQuery(filter, query?, page?): string` | The query string of the clients page with a filter, a search and a page: `?status=all&q=north&page=3`. It is a relative link, which the browser resolves against the address of the clients page it is on. |
 | `pageNumber(value): number`, `lastPage(total, pageSize): number` | The page a `?page=` value names, and the number of the last page of a list. |
 | `findAmounts(amounts, clientId): ClientAmounts \| null` | One client's row, or null when the list has none for the client. |
 | `amountsOf(amounts, clientId): ClientAmounts` | One client's row, or amounts of 0. |
@@ -424,14 +430,33 @@ functions, which also run in the browser.
 ## Pages
 
 Each page is a folder under `src/pages/`. `index.ts` exports the data type and
-a default `load(req, res)`. `template.ehtml` exports one template that takes
-the data in its `data` attribute. The app writes the route and the `<html>`
-page around it.
+a default `load(req, res)`, and the type of the page's links. `template.ehtml`
+exports one template that takes the data in its `data` attribute and the
+links in its `links` attribute. Both attributes are required. The app writes
+the route and the `<html>` page around it. The route paths in the table are
+examples: the app chooses each path in its `index.ts`.
 
-| Folder | Tag | Data type | Route path | Menu label | Icon | What `load` checks and reads |
-|---|---|---|---|---|---|---|
-| `clients` | `<Clients>` | `ClientsData` | `/clients` | Clients | `user` | `authorize(Read)`. It reads `?status=` from the query (`active`, the default, `archived` or `all`), `?q=` (text a client's name holds) and `?page=`. |
-| `client` | `<Client>` | `ClientData` | `/clients/:id` | none | none | `authorize(Read)`. It reads `req.params.id` and throws a `NotFoundError` when no client has the id. |
+| Folder | Tag | Data type | Links type | Example route path | Menu label | Icon | What `load` checks and reads |
+|---|---|---|---|---|---|---|---|
+| `clients` | `<Clients>` | `ClientsData` | `ClientsLinks` | `/clients` | Clients | `user` | `authorize(Read)`. It reads `?status=` from the query (`active`, the default, `archived` or `all`), `?q=` (text a client's name holds) and `?page=`. |
+| `client` | `<Client>` | `ClientData` | `ClientLinks` | `/clients/:id` | none | none | `authorize(Read)`. It reads `req.params.id` and throws a `NotFoundError` when no client has the id. |
+
+```ts
+interface ClientsLinks {
+  client: (id: string) => string;  // the address of one client's page
+}
+
+interface ClientLinks {
+  clients: string;                 // the address of the clients page
+}
+```
+
+The clients page links each client's name to `links.client(id)`, and opens
+`links.client(id)` after a client is added. The client page links back to
+`links.clients`. The search, the status filter and the links to the other
+pages of the list are query strings such as `?status=all&page=2`, which the
+browser resolves against the address the clients page is at, so they need no
+path.
 
 The heading of the clients page is `data.title`, which `load` returns as
 "Clients". An app that names the page differently in its menu sets

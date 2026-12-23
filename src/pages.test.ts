@@ -22,8 +22,7 @@ import {
   amountsOf,
   cityAndRegion,
   findAmounts,
-  clientUrl,
-  clientsUrl,
+  clientsQuery,
   formatMoney,
   formatRate,
   sortContacts,
@@ -31,9 +30,9 @@ import {
   totalAmounts,
   withContact,
 } from "./models";
-import clientLoad from "./pages/client";
+import clientLoad, { ClientLinks } from "./pages/client";
 import { Client } from "./pages/client/template";
-import clientsLoad, { CLIENTS_PAGE_SIZE, parseFilter } from "./pages/clients";
+import clientsLoad, { CLIENTS_PAGE_SIZE, ClientsLinks, parseFilter } from "./pages/clients";
 import { Clients } from "./pages/clients/template";
 import { archiveClient, saveClient, saveContact } from "./services";
 import { ClientFacts } from "./templates/client-facts";
@@ -46,9 +45,23 @@ function request(params: Record<string, string>, query: Record<string, string> =
   return { params, query } as unknown as Request;
 }
 
+/* The links an app's page passes, with addresses no package code writes. */
+const CLIENTS_LINKS: ClientsLinks = {
+  client: (id) => `/x-client/${id}/view`,
+};
+
+const CLIENT_LINKS: ClientLinks = {
+  clients: "/x-client-list",
+};
+
 /* Every href in rendered HTML, in the order written. */
 function hrefs(page: string): string[] {
   return [...page.matchAll(/href=['"]([^'"]*)['"]/g)].map((match) => match[1]);
+}
+
+/* Every form action in rendered HTML, in the order written. */
+function actions(page: string): string[] {
+  return [...page.matchAll(/\baction=['"]([^'"]*)['"]/g)].map((match) => match[1]);
 }
 
 function northwind(): ClientRow {
@@ -102,7 +115,7 @@ const SECTIONS: ClientSection[] = [
 
 test("pages", () => {
   test("the clients load lists active clients by name, with no amounts when the app has no amounts hook", () => {
-    configure({ path: "/crm", currency: "EUR" }, { authorize: () => true });
+    configure({ currency: "EUR" },{ authorize: () => true });
 
     const studio = northwind();
     const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
@@ -112,7 +125,6 @@ test("pages", () => {
     const data = clientsLoad(request({}), RESPONSE);
 
     equal(data.title, "Clients");
-    equal(data.path, "/crm");
     equal(data.currency, "EUR");
     equal(data.filter, ClientFilter.Active);
     equal(data.clients.map((client) => client.id), [alder.id, studio.id]);
@@ -177,7 +189,7 @@ test("pages", () => {
 
     saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
 
-    const page = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
+    const page = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}), RESPONSE) }).toHtml();
     const alderRow = page.slice(page.indexOf("Alder Dental"), page.indexOf("Northwind Studio"));
     const studioRow = page.slice(page.indexOf("Northwind Studio"), page.indexOf("Total"));
     const totalRow = page.slice(page.indexOf("Total"));
@@ -203,8 +215,8 @@ test("pages", () => {
     equal(one.hasAmounts, true);
     equal(one.amounts, null);
 
-    const listPage = new Clients({ data: list }).toHtml();
-    const onePage = new Client({ data: one }).toHtml();
+    const listPage = new Clients({ links: CLIENTS_LINKS, data:list }).toHtml();
+    const onePage = new Client({ links: CLIENT_LINKS, data:one }).toHtml();
     const totalRow = listPage.slice(listPage.indexOf("Total"));
 
     assert(!listPage.includes("$0.00"), "the list writes no amount as zero");
@@ -221,7 +233,7 @@ test("pages", () => {
     });
 
     const one = clientLoad(request({ id: northwind().id }), RESPONSE);
-    const page = new Client({ data: one }).toHtml();
+    const page = new Client({ links: CLIENT_LINKS, data:one }).toHtml();
 
     equal(one.amounts?.owedCents, 0);
     equal(page.split("$0.00").length - 1, 2, "both amount cards show $0.00");
@@ -229,7 +241,7 @@ test("pages", () => {
   });
 
   test("async amounts and sections hooks have their values in the loads and on the pages", () => {
-    configure({ path: "/crm" }, {
+    configure({},{
       authorize: async () => true,
       amounts: async (clientId?: string) => {
         await new Promise((done) => setTimeout(done, 20));
@@ -252,8 +264,8 @@ test("pages", () => {
     equal(one.amounts, { clientId: studio.id, owedCents: 777700, unbilledCents: 33300 });
     equal(one.sections, SECTIONS);
 
-    const listPage = new Clients({ data: list }).toHtml();
-    const onePage = new Client({ data: one }).toHtml();
+    const listPage = new Clients({ links: CLIENTS_LINKS, data:list }).toHtml();
+    const onePage = new Client({ links: CLIENT_LINKS, data:one }).toHtml();
 
     assert(listPage.includes("$7,777.00"), "the list shows what the async hook said is owed");
     assert(listPage.includes("$333.00"), "the list shows the async hook's unbilled amount");
@@ -261,8 +273,8 @@ test("pages", () => {
     assert(onePage.includes("Website rebuild"), "the client page shows the async hook's section rows");
   });
 
-  test("the clients page links each client under the path option and totals the amounts", () => {
-    configure({ path: "/crm" }, {
+  test("the clients page links each client with the page's links and totals the amounts", () => {
+    configure({},{
       authorize: () => true,
       amounts: () => [
         { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 },
@@ -272,12 +284,12 @@ test("pages", () => {
 
     const studio = northwind();
     const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000, paymentTermsDays: 0 });
-    const page = new Clients({ data: clientsLoad(request({}, { status: "all" }), RESPONSE) }).toHtml();
+    const page = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}, { status: "all" }), RESPONSE) }).toHtml();
 
     assert(page.includes(">Clients</h1>"), "the page has its heading");
     assert(page.includes("2 clients"), "the header counts the clients");
-    assert(page.includes(`href='/crm/${studio.id}'`), "a client links to its page under the path");
-    assert(page.includes(`href='/crm/${alder.id}'`), "every client is linked");
+    assert(page.includes(`href='/x-client/${studio.id}/view'`), "a client links to the address links.client gives");
+    assert(page.includes(`href='/x-client/${alder.id}/view'`), "every client is linked");
     assert(page.indexOf("Alder Dental") < page.indexOf("Northwind Studio"), "the rows are by name");
     assert(page.includes("Portland, OR"), "the city and region are shown");
     assert(page.includes("$150.00/hr"), "the hourly rate is shown");
@@ -289,12 +301,45 @@ test("pages", () => {
     assert(page.includes("$1,000.50"), "the unbilled work is totalled");
     assert(page.includes("Add client"), "the page has the add button");
 
-    equal(hrefs(page).filter((href) => !href.startsWith("/crm")), []);
-    assert(page.includes("action='/crm#work-clients-list'"), "the search form asks for the clients page under the path");
+    assert(page.includes("action='#work-clients-list'"), "the search form asks for the page it is on");
+  });
+
+  test("every link of the clients page is from links or is relative to the page it is on", () => {
+    configure({}, { authorize: () => true });
+
+    for (let at = 1; at <= CLIENTS_PAGE_SIZE + 2; at++) {
+      saveClient({ name: `Client ${String(at).padStart(3, "0")}`, defaultRateCents: 0 });
+    }
+
+    const data = clientsLoad(request({}, { status: "all", q: "client" }), RESPONSE);
+    const page = new Clients({ links: CLIENTS_LINKS, data }).toHtml();
+    const fromLinks = data.clients.map((client) => `/x-client/${client.id}/view`);
+    const others = hrefs(page).filter((href) => !fromLinks.includes(href));
+
+    equal(fromLinks.filter((href) => !hrefs(page).includes(href)), [], "every client is linked");
+    assert(others.length > 0, "the list has links to its other pages");
+    equal(others.filter((href) => !href.startsWith("?")), [], "a link to another page of the list is a query");
+    equal(actions(page), ["#work-clients-list"]);
+  });
+
+  test("every link of the client page is from links or from the app's sections hook", () => {
+    configure({}, { authorize: () => true, sections: () => SECTIONS });
+
+    const studio = northwind();
+    const page = new Client({ links: CLIENT_LINKS, data: clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
+
+    equal(hrefs(page), [
+      "/x-client-list",
+      "mailto:billing@northwind.example",
+      "/projects?client=1",
+      "/projects/7",
+    ]);
+
+    equal(actions(page), []);
   });
 
   test("the clients load reads one page of clients, and a page past the last shows the last", () => {
-    configure({ path: "/crm" }, { authorize: () => true });
+    configure({},{ authorize: () => true });
 
     for (let at = 1; at <= CLIENTS_PAGE_SIZE + 2; at++) {
       saveClient({ name: `Client ${String(at).padStart(3, "0")}`, defaultRateCents: 0 });
@@ -316,11 +361,11 @@ test("pages", () => {
     equal(past.clients.length, 2);
     equal(word.page, 1);
 
-    const page = new Clients({ data: first }).toHtml();
+    const page = new Clients({ links: CLIENTS_LINKS, data:first }).toHtml();
 
     assert(page.includes(`${CLIENTS_PAGE_SIZE + 2} active clients`), "the count is of every page");
     assert(
-      page.includes("href='/crm?status=active&amp;page=2#work-clients-list'"),
+      page.includes("href='?status=active&amp;page=2#work-clients-list'"),
       "the second page is linked with the status",
     );
   });
@@ -342,11 +387,11 @@ test("pages", () => {
     equal(all.clients.map((client) => client.name), ["North Coast Legal", "Northwind Studio"]);
     equal(none.total, 0);
 
-    const page = new Clients({ data: none }).toHtml();
+    const page = new Clients({ links: CLIENTS_LINKS, data:none }).toHtml();
 
     assert(page.includes("No clients match"), "a search that matches no client says so");
     assert(!page.includes("No clients yet"), "it is not the empty state of a list with no clients");
-    equal(clientsUrl(ClientFilter.All, "/crm", "north", 3), "/crm?status=all&q=north&page=3");
+    equal(clientsQuery(ClientFilter.All, "north", 3), "?status=all&q=north&page=3");
   });
 
   test("the totals are of every client the status and the search match, on every page", () => {
@@ -378,21 +423,20 @@ test("pages", () => {
 
     saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
 
-    const page = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
+    const page = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}), RESPONSE) }).toHtml();
 
     assert(page.includes("1 active client"), "the header counts the one client");
     assert(page.includes("Unbilled"), "the unbilled column is kept");
     assert(page.includes("Owes"), "the owes column is kept");
     assert(!page.includes("$0.00"), "no amount is written as zero");
     assert(page.includes("–"), "a dash stands for each amount");
-    assert(page.includes("action='/clients#work-clients-list'"), "the search form uses the default path");
   });
 
   test("the clients page says what to do when there are no clients", () => {
     configure({}, { authorize: () => true });
 
-    const none = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
-    const archived = new Clients({ data: clientsLoad(request({}, { status: "archived" }), RESPONSE) }).toHtml();
+    const none = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}), RESPONSE) }).toHtml();
+    const archived = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}, { status: "archived" }), RESPONSE) }).toHtml();
 
     assert(none.includes("No clients yet"), "the empty state has its title");
     assert(none.includes("Add the first company or person you work for"), "the empty state says what to do");
@@ -401,14 +445,13 @@ test("pages", () => {
   });
 
   test("the client load reads the id from the route and returns the client with its contacts", () => {
-    configure({ path: "/crm", currency: "EUR" }, { authorize: () => true });
+    configure({ currency: "EUR" },{ authorize: () => true });
 
     const studio = northwind();
     const ana = saveContact({ clientId: studio.id, name: "Ana Ruiz", isPrimary: true });
     const data = clientLoad(request({ id: studio.id }), RESPONSE);
 
     equal(data.title, "Northwind Studio");
-    equal(data.path, "/crm");
     equal(data.currency, "EUR");
     equal(data.client, studio);
     equal(data.contacts, [ana]);
@@ -458,7 +501,7 @@ test("pages", () => {
   });
 
   test("the client page shows the client, its contacts and each section the app added, in order", () => {
-    configure({ path: "/crm" }, {
+    configure({},{
       authorize: () => true,
       amounts: (clientId?: string) => [{ clientId: clientId ?? "", owedCents: 250000, unbilledCents: 90000 }],
       sections: () => SECTIONS,
@@ -469,7 +512,7 @@ test("pages", () => {
     saveContact({ clientId: studio.id, name: "Ben Okafor", email: "ben@northwind.example" });
     saveContact({ clientId: studio.id, name: "Ana Ruiz", title: "Operations manager", isPrimary: true });
 
-    const page = new Client({ data: clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
+    const page = new Client({ links: CLIENT_LINKS, data:clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
 
     assert(page.includes(">Northwind Studio</h1>"), "the page is headed by the client's name");
     assert(page.includes("Active"), "the status is shown");
@@ -494,21 +537,14 @@ test("pages", () => {
     assert(page.indexOf("Contacts") < page.indexOf("Projects"), "the sections come after the contacts");
     assert(page.indexOf("Projects") < page.indexOf("Invoices"), "the sections keep the app's order");
 
-    equal(hrefs(page)[0], "/crm");
-
-    equal(hrefs(page).filter((href) => !href.startsWith("/crm")), [
-      "mailto:billing@northwind.example",
-      "mailto:ben@northwind.example",
-      "/projects?client=1",
-      "/projects/7",
-    ]);
+    equal(hrefs(page)[0], "/x-client-list", "the link back is links.clients");
   });
 
   test("the client page of an archived client with no hooks, no address and no contacts", () => {
     configure({}, { authorize: () => true });
 
     const alder = archiveClient(saveClient({ name: "Alder Dental", defaultRateCents: 0 }).id);
-    const page = new Client({ data: clientLoad(request({ id: alder.id }), RESPONSE) }).toHtml();
+    const page = new Client({ links: CLIENT_LINKS, data:clientLoad(request({ id: alder.id }), RESPONSE) }).toHtml();
 
     assert(page.includes("Archived"), "the status is shown");
     assert(page.includes("Restore"), "an archived client can be restored");
@@ -517,7 +553,7 @@ test("pages", () => {
     assert(page.includes("No contacts yet"), "the missing contacts are named");
     assert(page.includes("–"), "a dash stands for each amount");
     assert(page.includes("$0.00/hr"), "a rate of zero is a rate");
-    equal(hrefs(page), ["/clients"]);
+    equal(hrefs(page), ["/x-client-list"]);
   });
 
   test("ClientFacts shows the name, the address lines and the billing email", () => {
@@ -568,9 +604,7 @@ test("pages", () => {
     equal(formatRate(15000), "$150.00/hr");
     equal(termsLabel(30), "Net 30");
     equal(termsLabel(0), "Due on receipt");
-    equal(clientUrl("abc", "/crm"), "/crm/abc");
-    equal(clientUrl("abc"), "/clients/abc");
-    equal(clientsUrl(ClientFilter.Archived, "/crm"), "/crm?status=archived");
+    equal(clientsQuery(ClientFilter.Archived), "?status=archived");
   });
 
   test("amountsOf and totalAmounts read a list of amounts", () => {

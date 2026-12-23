@@ -21,13 +21,19 @@ import {
 /** How many clients one page of the list shows. */
 export const CLIENTS_PAGE_SIZE = 50;
 
+/**
+ * The links of the clients page, which the app's page passes to the
+ * template as `links`.
+ */
+export interface ClientsLinks {
+  /** The address of the page of the client with this id. */
+  client: (id: string) => string;
+}
+
 /** What the clients page shows. */
 export interface ClientsData {
   /** The page's title, for the app's <title> and the page's heading. */
   title: string;
-
-  /** Where the app routes the clients page. Links in the page start with it. */
-  path: string;
 
   /** The currency of every rate and amount, such as "USD". */
   currency: string;
@@ -139,7 +145,6 @@ export default function load(req: Request, res: Response): ClientsData {
 
   return {
     title: "Clients",
-    path: workClientsOptions().path,
     currency: workClientsOptions().currency,
     filter,
     query,

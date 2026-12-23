@@ -10,7 +10,6 @@ import * as workClients from "./index";
 
 const config = {
   workClients: {
-    path: "/b/clients",
     currency: "USD",
   },
 };

@@ -336,7 +336,7 @@ test("authorize", () => {
     equal(open.canReadAmounts, true);
     equal(open.client.defaultRateCents, 12300);
     equal(open.amounts?.owedCents, 98765);
-    assert(new Client({ data: open }).toHtml().includes("$123.00/hr"), "a person with ReadAmounts sees the rate");
+    assert(new Client({ data: open, links: { clients: "/x-clients" } }).toHtml().includes("$123.00/hr"), "a person with ReadAmounts sees the rate");
     equal(amountsAsked, 1);
 
     configure({}, {
@@ -366,7 +366,7 @@ test("authorize", () => {
     equal(one.amounts, null);
     equal(amountsAsked, 1, "the amounts hook is not asked for a person who may not see amounts");
 
-    for (const page of [new Clients({ data: list }).toHtml(), new Client({ data: one }).toHtml()]) {
+    for (const page of [new Clients({ data: list, links: { client: (id) => `/x-client/${id}` } }).toHtml(), new Client({ data: one, links: { clients: "/x-clients" } }).toHtml()]) {
       assert(page.includes("Alder Dental"), "the client is still shown");
       assert(!page.includes("$"), "no dollar amount is drawn");
       assert(!page.includes("Hourly rate"), "no rate is drawn");
@@ -416,9 +416,9 @@ test("authorize", () => {
     equal(list.canManage, false);
     equal(one.canManage, false);
     equal(one.canReadAmounts, true);
-    assert(!new Clients({ data: list }).toHtml().includes("Add client"), "no Add client button");
+    assert(!new Clients({ data: list, links: { client: (id) => `/x-client/${id}` } }).toHtml().includes("Add client"), "no Add client button");
 
-    const page = new Client({ data: one }).toHtml();
+    const page = new Client({ data: one, links: { clients: "/x-clients" } }).toHtml();
 
     assert(!page.includes("Archive"), "no Archive button");
     assert(!page.includes("Add contact</button>") && !page.includes("Remove"), "no contact buttons");
