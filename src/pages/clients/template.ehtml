@@ -107,6 +107,20 @@ function emptyDescription(data: ClientsData): string {
   return "Add the first company or person you work for, with the hourly rate you bill.";
 }
 
+/* The id of the list's frame. A search, a filter and a page link end with
+   it, so the page they load opens with the list where the person left it. */
+const LIST_ID = "work-clients-list";
+
+/** What is typed and chosen in the toolbar and not yet applied with Filter. */
+interface PendingFilter {
+  query: string;
+  status: string;
+}
+
+function pageUrl(data: ClientsData, page: number): string {
+  return `${clientsUrl(data.filter, data.path, data.query, page)}#${LIST_ID}`;
+}
+
 function openAdd(form: ClientFormState): void {
   Object.assign(form, blankClientForm());
   form.open = true;
@@ -123,6 +137,7 @@ function openAdd(form: ClientFormState): void {
 <Clients (
   data: ClientsData,
   private form: ClientFormState = blankClientForm(),
+  private pending: PendingFilter = { query: data.query, status: data.filter },
 )>
   <div class="work-clients-clients stack is-xl">
     <PageHeader label="Work" title={data.title}>
@@ -133,26 +148,33 @@ function openAdd(form: ClientFormState): void {
     </PageHeader>
 
     <TableFrame
+      id={LIST_ID}
+      class="work-clients-clients-list"
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => clientsUrl(data.filter, data.path, data.query, page)}
+      href={(page: number) => pageUrl(data, page)}
       filtered={data.query !== ""}
       emptyTitle={emptyTitle(data)}
       emptyDescription={emptyDescription(data)}
       filteredTitle="No clients match"
       filteredDescription="Search for another name, or choose another status."
     >
-      <ToolbarForm slot="toolbar" action={data.path} label="Filter clients" summary={countLabel(data)}>
+      <ToolbarForm
+        slot="toolbar"
+        action={`${data.path}#${LIST_ID}`}
+        label="Filter clients"
+        summary={countLabel(data)}
+      >
         <Input
           slot="search"
           type="search"
           name="q"
-          value={data.query}
+          value={pending.query}
           placeholder="Search clients"
           aria-label="Search clients"
         />
-        <NativeSelect name="status" value={data.filter} options={FILTERS} aria-label="Status" />
+        <NativeSelect name="status" value={pending.status} options={FILTERS} aria-label="Status" />
         <Button slot="actions" type="submit">Filter</Button>
       </ToolbarForm>
 

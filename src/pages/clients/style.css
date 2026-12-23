@@ -1,6 +1,12 @@
 @layer reset, tokens, base, components, templates, utilities, overrides;
 
 @layer templates {
+  /* A filter or a page link opens the page at the list. The space above it
+     keeps the list clear of the top of the window. */
+  .work-clients-clients-list {
+    scroll-margin-block-start: var(--space-4);
+  }
+
   .work-clients-clients-total {
     font-weight: var(--weight-semibold);
   }

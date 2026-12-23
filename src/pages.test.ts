@@ -290,7 +290,7 @@ test("pages", () => {
     assert(page.includes("Add client"), "the page has the add button");
 
     equal(hrefs(page).filter((href) => !href.startsWith("/crm")), []);
-    assert(page.includes("action='/crm'"), "the search form asks for the clients page under the path");
+    assert(page.includes("action='/crm#work-clients-list'"), "the search form asks for the clients page under the path");
   });
 
   test("the clients load reads one page of clients, and a page past the last shows the last", () => {
@@ -319,7 +319,10 @@ test("pages", () => {
     const page = new Clients({ data: first }).toHtml();
 
     assert(page.includes(`${CLIENTS_PAGE_SIZE + 2} active clients`), "the count is of every page");
-    assert(page.includes("href='/crm?status=active&amp;page=2'"), "the second page is linked with the status");
+    assert(
+      page.includes("href='/crm?status=active&amp;page=2#work-clients-list'"),
+      "the second page is linked with the status",
+    );
   });
 
   test("the clients load searches names whatever their capitals, with the status", () => {
@@ -382,7 +385,7 @@ test("pages", () => {
     assert(page.includes("Owes"), "the owes column is kept");
     assert(!page.includes("$0.00"), "no amount is written as zero");
     assert(page.includes("–"), "a dash stands for each amount");
-    assert(page.includes("action='/clients'"), "the search form uses the default path");
+    assert(page.includes("action='/clients#work-clients-list'"), "the search form uses the default path");
   });
 
   test("the clients page says what to do when there are no clients", () => {
