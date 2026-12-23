@@ -469,7 +469,7 @@ function removeContact(state: ClientState): void {
         Add contact
       </Button>
 
-      <Table label="Contacts" class="work-clients-client-contacts">
+      <Table label="Contacts" class="work-clients-client-contacts" wrap>
         <table>
           <thead>
             <tr>

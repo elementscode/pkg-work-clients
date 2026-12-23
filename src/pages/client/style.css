@@ -41,6 +41,8 @@
     inline-size: 16%;
   }
 
+  /* The table wraps, so a value longer than its column goes onto a second
+     line in its cell. */
   .work-clients-client-contacts td {
     overflow-wrap: anywhere;
   }
