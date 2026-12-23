@@ -9,6 +9,272 @@ The package imports `@elements/app` and `@elements/ui` and no other catalog
 package. The app passes what a client owes, the value of its unbilled work
 and the client's projects and invoices to the package through hooks.
 
+## Integration
+
+The examples are copied from the reference app `apps/services`, except where
+a line says otherwise. `apps/services` also installs `@elements/auth`,
+`@elements/work-tasks` and `@elements/accounting-invoices`, which the hooks
+below read.
+
+### Install
+
+```bash Terminal
+elements install @elements/work-clients
+```
+
+### Config
+
+The package reads one section of the app's `config.jsoc`. Both keys have a
+default and work in development and in production as written here. No key
+holds a secret.
+
+```jsoc config.jsoc
+workClients: {
+  path: "/b/clients",
+  currency: "USD",
+},
+```
+
+`path` is the path the clients page is routed at, and every link in the two
+pages starts with it. `currency` is the ISO 4217 code of every rate and
+amount the pages show.
+
+### Setup
+
+The call goes in `setup/packages.ts`, which the web server, the job worker
+and tests all run.
+
+```ts setup/packages.ts
+import config from "#config";
+import * as workClients from "@elements/work-clients";
+import { authorizeWorkClients } from "#app/shared/guard";
+import { clientAmounts, clientSections } from "#app/shared/work/clients";
+
+workClients.configure(config.workClients, {
+  authorize: authorizeWorkClients,
+  amounts: clientAmounts,
+  sections: clientSections,
+});
+```
+
+### Routes
+
+The package has two pages: the clients page and the page of one client. Each
+is a page of the app, which holds `<html>` and the app's layout. This is the
+clients page of `apps/services`. `shellFor`, `Shell`, `SiteLayout` and the
+favicon are files of that app. The page of one client is written the same way
+with `pages/client`, `ClientData` and `<Client {data} />`.
+
+```ts app/pages/clients/list/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/work-clients/pages/clients";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/clients/list/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { ClientsData } from "@elements/work-clients/pages/clients";
+import { Clients } from "@elements/work-clients/pages/clients/template";
+import { Shell } from "#app/shared/site";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" class="page-clients-list" (
+  shell: Shell = { sidebarOpen: true, userName: "" },
+  data: ClientsData,
+)>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content="Every client, what each owes and what is waiting to be billed.">
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <SiteLayout {shell} active="clients">
+      <Clients {data} />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+The routes go in `index.ts`. The clients page is at the `path` key and the
+page of one client is at `<path>/:id`.
+
+```ts index.ts
+import clients from "#app/pages/clients/list";
+import client from "#app/pages/clients/client";
+
+app.route("/b/clients", clients);
+app.route("/b/clients/:id", client);
+```
+
+### Menu
+
+The menu entry for the clients page, in the form of the menu list in
+`app/shared/templates/site-layout/index.ehtml`. The page of one client has no
+menu entry.
+
+```ts app/shared/templates/site-layout/index.ehtml
+{ page: "clients", label: "Clients", href: "/b/clients", icon: "user", audience: "staff" },
+```
+
+### Hooks
+
+`authorize` decides who may read and change clients. The package allows an
+action only when the hook returns `true`. The app keeps one list of roles for
+each action and checks it with `requireRoles` of `@elements/auth`, which
+throws when nobody is signed in or a role is missing. `STAFF` is
+`["staff"]` and `FINANCE` is `["staff", "finance"]`.
+
+```ts app/shared/guard.ts
+import * as auth from "@elements/auth";
+import { WorkClientsAction } from "@elements/work-clients/models";
+import { FINANCE, STAFF } from "./access";
+
+const WORK_CLIENTS: Record<WorkClientsAction, string[]> = {
+  [WorkClientsAction.Read]: STAFF,
+  [WorkClientsAction.Manage]: FINANCE,
+  [WorkClientsAction.ReadAmounts]: FINANCE,
+};
+
+/** @server */
+export function authorizeWorkClients(action: WorkClientsAction): boolean {
+  auth.requireRoles(WORK_CLIENTS[action]);
+
+  return true;
+}
+```
+
+`amounts` returns what each client owes and the value of its unbilled work.
+The app reads what a client owes from `@elements/accounting-invoices` and its
+unbilled time from `@elements/work-tasks`. `isFinance` and `today` are
+functions of `apps/services`.
+
+```ts app/shared/work/clients.ts
+import * as accountingInvoices from "@elements/accounting-invoices";
+import * as workTasks from "@elements/work-tasks";
+import * as workClients from "@elements/work-clients";
+import type { ClientAmounts } from "@elements/work-clients/models";
+import { isFinance } from "#app/shared/guard";
+import { today } from "./invoicing";
+
+/** @server */
+export function clientAmounts(clientId?: string): ClientAmounts[] {
+  if (!isFinance()) {
+    return [];
+  }
+
+  const amounts = new Map<string, ClientAmounts>();
+
+  const of = (id: string): ClientAmounts => {
+    const found = amounts.get(id) ?? { clientId: id, owedCents: 0, unbilledCents: 0 };
+
+    amounts.set(id, found);
+
+    return found;
+  };
+
+  // Every client has a row, so a client that owes nothing shows $0.00.
+  for (const client of workClients.listClients()) {
+    of(client.id);
+  }
+
+  for (const owed of accountingInvoices.owedByClient(today())) {
+    of(owed.clientId).owedCents = owed.owedCents;
+  }
+
+  for (const unbilled of workTasks.unbilledByClient()) {
+    of(unbilled.clientId).unbilledCents = unbilled.amountCents;
+  }
+
+  if (clientId !== undefined) {
+    return [of(clientId)];
+  }
+
+  return [...amounts.values()];
+}
+```
+
+`sections` returns the cards the page of one client shows after the contacts.
+`apps/services` returns four: the client's projects, open tasks, unbilled
+work and invoices. This is the function with the first of the four, the
+client's projects from `@elements/work-tasks`:
+
+```ts app/shared/work/clients.ts
+import config from "#config";
+import * as workTasks from "@elements/work-tasks";
+import { formatHours } from "@elements/work-tasks/models";
+import type { Client, ClientSection } from "@elements/work-clients/models";
+
+/* A status label as a person reads it: "On hold" for "onHold". */
+function words(label: string): string {
+  const spaced = label.replace(/([A-Z])/g, " $1").toLowerCase();
+
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** @server */
+export function clientSections(client: Client): ClientSection[] {
+  const work = config.workTasks.path;
+
+  const sections: ClientSection[] = [
+    {
+      title: "Projects",
+      href: `${work}/projects?client=${client.id}`,
+      hrefLabel: "All projects",
+      columns: [{ label: "Project" }, { label: "Status" }, { label: "Open tasks", align: "end" }, { label: "Hours", align: "end" }],
+      rows: workTasks.listProjects({ clientId: client.id }).map((project) => {
+        return {
+          href: `${work}/projects/${project.id}`,
+          cells: [project.name, words(project.status), String(project.openTaskCount), formatHours(project.minutes)],
+        };
+      }),
+      empty: "No projects. Work for this client is tracked as tasks without a project.",
+    },
+  ];
+
+  return sections;
+}
+```
+
+Another package reads the clients through this package's functions. The
+tasks package of `apps/services` gets every client's name and hourly rate
+from this function, which the app passes as the `clients` hook of
+`@elements/work-tasks`:
+
+```ts setup/packages.ts
+function clientNames(): { id: string; name: string; defaultRateCents: number }[] {
+  return workClients.listClients().map((client) => {
+    return { id: client.id, name: client.name, defaultRateCents: client.defaultRateCents };
+  });
+}
+```
+
+`onSaved` is called after a client is added, changed, archived or restored,
+in the same `db.tx()`, and a throw rolls the write back. No reference app
+passes it. This example is compiled and run by the package's test
+`src/readme.test.ts`, which passes a hook that allows every action where the
+app passes `authorizeWorkClients`:
+
+```ts setup/packages.ts
+const saved: string[] = [];
+
+workClients.configure(config.workClients, {
+  authorize: authorizeWorkClients,
+
+  onSaved: (client) => {
+    saved.push(`${client.name} is ${client.status}`);
+  },
+});
+```
+
 ## Tables
 
 The tables are in the `workClients` Postgres schema. The build applies the
@@ -23,7 +289,7 @@ on every update.
 | `workClients.contacts` | `clientId` (a foreign key to `workClients.clients`, deleted with the client), `name` (not empty), `title`, `email`, `phone` (each text or null, never `''`), `isPrimary` (default false). A client has one primary contact at most. |
 
 `defaultRateCents` is the hourly rate billed when a task and its project name
-no rate. `userId` is the `identity.users.id` of a client who can sign in. That
+no rate. `userId` is the `auth.users.id` of a client who can sign in. That
 row belongs to another package, so the column has no foreign key.
 
 | Postgres type | TypeScript `enum` | Values |
@@ -33,7 +299,7 @@ row belongs to another package, so the column has no foreign key.
 `ClientFilter` (`active`, `archived`, `all`) is the value of the clients
 page's `?status=`. It is not a column.
 
-## Configure
+## Configuration
 
 Call `configure` in the app's `setup/packages.ts`, which the web server, the
 job worker and tests all run.
@@ -90,7 +356,7 @@ given and does not put `path` before them.
 The package waits for every hook. A hook can be an `async` function that
 reads the app's database.
 
-## Actions
+## Permissions
 
 | `WorkClientsAction` | Functions it guards |
 |---|---|
@@ -115,7 +381,7 @@ sections a person sees.
 `listContacts`, `clientRateCents` and `clientOptions` do not call `authorize`. An app calls
 them from its hooks and its jobs, where no person is signed in.
 
-## Functions
+## API
 
 Each function is exported from `@elements/work-clients`. The first five are
 `@rpc` functions. The others carry the `@server` build tag.
@@ -197,132 +463,3 @@ after the package's template.
 `@elements/work-clients/templates/client-facts` exports
 `<ClientFacts client={client} />`: the client's name, address lines and
 billing email, for another page such as an invoice.
-
-## Wiring in an app
-
-```jsoc
-// config.jsoc
-package: {
-  dependencies: {
-    "@elements/work-clients": "^0.1.0",
-  },
-},
-
-workClients: {
-  path: "/clients",
-  currency: "USD",
-},
-```
-
-```ts
-// setup/packages.ts
-import config from "#config";
-import * as workClients from "@elements/work-clients";
-import { WorkClientsAction } from "@elements/work-clients";
-import { requireRole } from "#app/shared/guard";
-import { invoiceRows, owedCents, projectRows, unbilledCents } from "#app/shared/work";
-
-workClients.configure(config.workClients, {
-  // Returns true to allow the action. requireRole throws when the signed-in
-  // person does not have the role.
-  authorize: (action) => {
-    switch (action) {
-      case WorkClientsAction.Read:
-        requireRole("staff");
-
-        return true;
-
-      case WorkClientsAction.Manage:
-      case WorkClientsAction.ReadAmounts:
-        requireRole("admin");
-
-        return true;
-    }
-  },
-
-  // One row for each client, or the one row of the client asked for.
-  amounts: (clientId) => {
-    const clients = clientId ? [workClients.findClient(clientId)] : workClients.listClients();
-
-    return clients.map((client) => ({
-      clientId: client.id,
-      owedCents: owedCents(client.id),
-      unbilledCents: unbilledCents(client.id),
-    }));
-  },
-
-  sections: (client) => [
-    {
-      title: "Projects",
-      href: `/projects?client=${client.id}`,
-      hrefLabel: "All projects",
-      columns: [
-        { label: "Project" },
-        { label: "Budget", align: "end" },
-      ],
-      rows: projectRows(client.id),
-      empty: "No projects yet.",
-    },
-    {
-      title: "Invoices",
-      href: `/invoices?client=${client.id}`,
-      columns: [
-        { label: "Invoice" },
-        { label: "Due" },
-        { label: "Total", align: "end" },
-      ],
-      rows: invoiceRows(client.id),
-      empty: "No invoices yet.",
-    },
-  ],
-});
-```
-
-`requireRole`, `owedCents`, `unbilledCents`, `projectRows` and `invoiceRows`
-are the app's own functions. `projectRows` and `invoiceRows` return
-`{ href?: string; cells: string[] }[]`.
-
-```ts
-// index.ts
-import clients from "#app/pages/clients";
-import client from "#app/pages/client";
-
-app.route("/clients", clients);
-app.route("/clients/:id", client);
-```
-
-```ts
-// app/pages/client/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/work-clients/pages/client";
-import html from "./template";
-
-export default function route(req: Request, res: Response) {
-  return new html({
-    data: load(req, res),
-  });
-}
-```
-
-```ehtml
-// app/pages/client/template.ehtml
-import type { ClientData } from "@elements/work-clients/pages/client";
-import { Client } from "@elements/work-clients/pages/client/template";
-import { SiteLayout } from "#app/shared/templates/site-layout";
-
-<html lang="en" (
-  data: ClientData,
-)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <SiteLayout active="clients">
-      <Client {data} />
-    </SiteLayout>
-  </body>
-</html>
-```
-
-The clients page is wired the same way, with `pages/clients`, `ClientsData`
-and `<Clients {data} />`.

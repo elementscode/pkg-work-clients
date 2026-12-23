@@ -1,5 +1,6 @@
 {
   name: "@elements/work-clients",
+  description: "The clients of a service business: each client's billing address, hourly rate, payment terms and contacts, a page that lists the clients and a page for one client.",
   version: "0.1.0",
 
   package: {
