@@ -168,17 +168,37 @@ test("pages", () => {
     ]);
   });
 
-  test("the clients load waits for an amounts hook that returns a promise", () => {
-    configure({}, {
-      authorize: () => {},
-      amounts: async () => [{ clientId: studio.id, owedCents: 100, unbilledCents: 200 }],
+  test("async amounts and sections hooks have their values in the loads and on the pages", () => {
+    configure({ path: "/crm" }, {
+      authorize: async () => {},
+      amounts: async (clientId?: string) => {
+        await new Promise((done) => setTimeout(done, 20));
+
+        return [{ clientId: clientId ?? studio.id, owedCents: 777700, unbilledCents: 33300 }];
+      },
+      sections: async () => {
+        await new Promise((done) => setTimeout(done, 20));
+
+        return SECTIONS;
+      },
     });
 
     const studio = northwind();
+    const list = clientsLoad(request({}), RESPONSE);
+    const one = clientLoad(request({ id: studio.id }), RESPONSE);
 
-    equal(clientsLoad(request({}), RESPONSE).amounts, [
-      { clientId: studio.id, owedCents: 100, unbilledCents: 200 },
-    ]);
+    equal(list.hasAmounts, true);
+    equal(list.amounts, [{ clientId: studio.id, owedCents: 777700, unbilledCents: 33300 }]);
+    equal(one.amounts, { clientId: studio.id, owedCents: 777700, unbilledCents: 33300 });
+    equal(one.sections, SECTIONS);
+
+    const listPage = new Clients({ data: list }).toHtml();
+    const onePage = new Client({ data: one }).toHtml();
+
+    assert(listPage.includes("$7,777.00"), "the list shows what the async hook said is owed");
+    assert(listPage.includes("$333.00"), "the list shows the async hook's unbilled amount");
+    assert(onePage.includes("$7,777.00"), "the client page shows what the async hook said is owed");
+    assert(onePage.includes("Website rebuild"), "the client page shows the async hook's section rows");
   });
 
   test("the clients page links each client under the path option and totals the amounts", () => {
@@ -296,12 +316,6 @@ test("pages", () => {
     equal(data.hasAmounts, true);
     equal(data.amounts, { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 });
     equal(data.sections, SECTIONS);
-  });
-
-  test("the client load waits for a sections hook that returns a promise", () => {
-    configure({}, { authorize: () => {}, sections: async () => SECTIONS });
-
-    equal(clientLoad(request({ id: northwind().id }), RESPONSE).sections.length, 2);
   });
 
   test("the client page shows the client, its contacts and each section the app added, in order", () => {

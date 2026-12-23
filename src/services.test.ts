@@ -234,13 +234,38 @@ test("services", () => {
     equal(listClients().map((client) => `${client.name} ${client.status}`), ["Northwind Studio active"]);
   });
 
-  test("a rejected promise from onSaved rolls the write back too", () => {
+  test("an async onSaved that rejects rolls back the add, the change, the archive and the restore", () => {
+    allow();
+
+    const added = saveClient(NORTHWIND);
+    const archived = archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
+
     allow(async () => {
       throw new Error("the app refused later");
     });
 
-    equal(throws(() => saveClient(NORTHWIND)).message, "the app refused later");
-    equal(listClients(), []);
+    equal(throws(() => saveClient({ name: "Alder Dental", defaultRateCents: 0 })).message, "the app refused later");
+    equal(throws(() => saveClient({ ...NORTHWIND, id: added.id, name: "Northwind Design" })).message, "the app refused later");
+    equal(throws(() => archiveClient(added.id)).message, "the app refused later");
+    equal(throws(() => restoreClient(archived.id)).message, "the app refused later");
+
+    equal(listClients().map((client) => `${client.name} ${client.status}`), [
+      "Birch Legal archived",
+      "Northwind Studio active",
+    ]);
+  });
+
+  test("an async onSaved that resolves is waited for before the save returns", () => {
+    const seen: string[] = [];
+
+    allow(async (client) => {
+      await new Promise((done) => setTimeout(done, 20));
+      seen.push(client.name);
+    });
+
+    saveClient(NORTHWIND);
+
+    equal(seen, ["Northwind Studio"]);
   });
 
   test("listClients is by name whatever the capitals, and takes a status", () => {
