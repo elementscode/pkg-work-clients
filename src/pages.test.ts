@@ -102,7 +102,7 @@ const SECTIONS: ClientSection[] = [
 
 test("pages", () => {
   test("the clients load lists active clients by name, with no amounts when the app has no amounts hook", () => {
-    configure({ path: "/crm", currency: "EUR" }, { authorize: () => {} });
+    configure({ path: "/crm", currency: "EUR" }, { authorize: () => true });
 
     const studio = northwind();
     const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
@@ -122,7 +122,7 @@ test("pages", () => {
   });
 
   test("the clients load reads the filter from the query's status", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     northwind();
     archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
@@ -145,7 +145,7 @@ test("pages", () => {
     let asked = "never";
 
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: (clientId?: string) => {
         asked = clientId ?? "every client";
 
@@ -166,7 +166,7 @@ test("pages", () => {
 
   test("the clients page shows a dash for a client the hook gave no row, $0.00 for a row of 0, and totals the rows given", () => {
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: () => [
         { clientId: studio.id, owedCents: 250000, unbilledCents: 0 },
         { clientId: "a client that is not listed", owedCents: 99900, unbilledCents: 99900 },
@@ -192,7 +192,7 @@ test("pages", () => {
   });
 
   test("the pages show a dash for every amount when the hook returns no rows", () => {
-    configure({}, { authorize: () => {}, amounts: () => [] });
+    configure({}, { authorize: () => true, amounts: () => [] });
 
     const studio = northwind();
     const list = clientsLoad(request({}), RESPONSE);
@@ -216,7 +216,7 @@ test("pages", () => {
 
   test("the client page shows $0.00 for a row of 0 from the hook", () => {
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: (clientId?: string) => [{ clientId: clientId ?? "", owedCents: 0, unbilledCents: 0 }],
     });
 
@@ -230,7 +230,7 @@ test("pages", () => {
 
   test("async amounts and sections hooks have their values in the loads and on the pages", () => {
     configure({ path: "/crm" }, {
-      authorize: async () => {},
+      authorize: async () => true,
       amounts: async (clientId?: string) => {
         await new Promise((done) => setTimeout(done, 20));
 
@@ -263,7 +263,7 @@ test("pages", () => {
 
   test("the clients page links each client under the path option and totals the amounts", () => {
     configure({ path: "/crm" }, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: () => [
         { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 },
         { clientId: alder.id, owedCents: 50000, unbilledCents: 10050 },
@@ -295,7 +295,7 @@ test("pages", () => {
   });
 
   test("the clients page shows a dash for each amount when the app has no amounts hook", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
 
@@ -310,7 +310,7 @@ test("pages", () => {
   });
 
   test("the clients page says what to do when there are no clients", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const none = new Clients({ data: clientsLoad(request({}), RESPONSE) }).toHtml();
     const archived = new Clients({ data: clientsLoad(request({}, { status: "archived" }), RESPONSE) }).toHtml();
@@ -322,7 +322,7 @@ test("pages", () => {
   });
 
   test("the client load reads the id from the route and returns the client with its contacts", () => {
-    configure({ path: "/crm", currency: "EUR" }, { authorize: () => {} });
+    configure({ path: "/crm", currency: "EUR" }, { authorize: () => true });
 
     const studio = northwind();
     const ana = saveContact({ clientId: studio.id, name: "Ana Ruiz", isPrimary: true });
@@ -339,7 +339,7 @@ test("pages", () => {
   });
 
   test("the client load throws a not-found error for an id no client has, a word, and no id", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     assert(throws(() => clientLoad(request({ id: NO_ID }), RESPONSE)) instanceof NotFoundError);
     assert(throws(() => clientLoad(request({ id: "northwind" }), RESPONSE)) instanceof NotFoundError);
@@ -356,7 +356,7 @@ test("pages", () => {
     const asked: string[] = [];
 
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: (clientId?: string) => {
         asked.push(`amounts ${clientId}`);
 
@@ -380,7 +380,7 @@ test("pages", () => {
 
   test("the client page shows the client, its contacts and each section the app added, in order", () => {
     configure({ path: "/crm" }, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: (clientId?: string) => [{ clientId: clientId ?? "", owedCents: 250000, unbilledCents: 90000 }],
       sections: () => SECTIONS,
     });
@@ -426,7 +426,7 @@ test("pages", () => {
   });
 
   test("the client page of an archived client with no hooks, no address and no contacts", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const alder = archiveClient(saveClient({ name: "Alder Dental", defaultRateCents: 0 }).id);
     const page = new Client({ data: clientLoad(request({ id: alder.id }), RESPONSE) }).toHtml();
@@ -441,7 +441,7 @@ test("pages", () => {
   });
 
   test("ClientFacts shows the name, the address lines and the billing email", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const full = new ClientFacts({ client: northwind() }).toHtml();
     const bare = new ClientFacts({ client: saveClient({ name: "Alder Dental", defaultRateCents: 0 }) }).toHtml();
@@ -535,7 +535,7 @@ test("pages", () => {
   });
 
   test("the client form turns what a person typed into what saveClient takes", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const blank = blankClientForm();
 
@@ -560,7 +560,7 @@ test("pages", () => {
   });
 
   test("the contact form turns what a person typed into what saveContact takes", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const studio = northwind();
     const blank = blankContactForm();

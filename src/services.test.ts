@@ -35,7 +35,7 @@ const NORTHWIND: NewClient = {
 };
 
 function allow(onSaved?: (client: Client) => unknown): void {
-  configure({}, { authorize: () => {}, onSaved });
+  configure({}, { authorize: () => true, onSaved });
 }
 
 /* The messages a refused save has for one field. */

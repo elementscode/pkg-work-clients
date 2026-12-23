@@ -118,7 +118,7 @@ function setTerms(id: string, days: number): void {
 
 test("schema", () => {
   test("each status of a client is stored and read back as its enum member", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const client = saveClient({ name: "Northwind Studio", defaultRateCents: 15000 });
 

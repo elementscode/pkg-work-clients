@@ -47,7 +47,7 @@ interface WorkClientsOptions {
 }
 
 interface WorkClientsHooks {
-  authorize?: (action: WorkClientsAction) => unknown;
+  authorize?: (action: WorkClientsAction) => boolean | Promise<boolean>;
   amounts?: (clientId?: string) => ClientAmounts[] | Promise<ClientAmounts[]>;
   sections?: (client: Client) => ClientSection[] | Promise<ClientSection[]>;
   onSaved?: (client: Client) => unknown;
@@ -61,7 +61,7 @@ interface WorkClientsHooks {
 
 | Hook | When the package calls it |
 |---|---|
-| `authorize` | First in each page's `load` and in each `@rpc` function, with the action the function performs. The hook throws to refuse. The package waits for a promise the hook returns. With no hook, each of those functions throws a `ForbiddenError`. |
+| `authorize` | First in each page's `load` and in each `@rpc` function, with the action the function performs. The hook must return `true` to allow the action. The package waits for a promise the hook returns, and throws a `ForbiddenError` for any other answer: `false`, nothing, or no hook. The hook may also throw to refuse, such as an `AuthError` that sends a signed-out person to sign in, and the package throws that error on unchanged. |
 | `amounts` | In each page's `load`. With no argument it returns one row for each client. With a `clientId` it returns that client's one row. For a client with no row, both pages show a dash for Unbilled and Owes, and the clients page leaves that client out of the totals. A hook can return `[]` for a person who may not see money, and every amount is then a dash. A row with 0 shows `$0.00`. With no hook, every amount is a dash. |
 | `sections` | In the client page's `load`, with the client. It returns the cards the page shows after the contacts, in order. |
 | `onSaved` | After `saveClient`, `archiveClient` and `restoreClient` write a client, inside the same `db.tx()`, with the written row. A throw in the hook rolls the write back. |
@@ -96,8 +96,8 @@ given and does not put `path` before them.
 | `ReadAmounts` | No function. Each page's `load` asks the hook for it after `Read`. |
 
 `ReadAmounts` is seeing hourly rates, what a client owes and the value of its
-unbilled work. When the hook throws a `ForbiddenError` for it, the page still
-loads, and its data holds no rate and no amount: each client's
+unbilled work. When the hook does not return `true` for it, or throws a
+`ForbiddenError`, the page still loads, and its data holds no rate and no amount: each client's
 `defaultRateCents` is 0, `amounts` is empty (or `null` on the client page),
 the `amounts` hook is not called, and `canReadAmounts` is `false`, so the
 templates draw no rate, unbilled or owes column and none of the client page's four cards. Each `load` asks for
@@ -203,14 +203,20 @@ import { requireRole } from "#app/shared/guard";
 import { invoiceRows, owedCents, projectRows, unbilledCents } from "#app/shared/work";
 
 workClients.configure(config.workClients, {
+  // Returns true to allow the action. requireRole throws when the signed-in
+  // person does not have the role.
   authorize: (action) => {
     switch (action) {
       case WorkClientsAction.Read:
-        return requireRole("staff");
+        requireRole("staff");
+
+        return true;
 
       case WorkClientsAction.Manage:
       case WorkClientsAction.ReadAmounts:
-        return requireRole("admin");
+        requireRole("admin");
+
+        return true;
     }
   },
 

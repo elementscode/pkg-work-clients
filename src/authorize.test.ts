@@ -66,6 +66,8 @@ function refuse(refused: WorkClientsAction): void {
       if (action === refused) {
         throw new ForbiddenError(`refused ${WorkClientsAction[action]}`);
       }
+
+      return true;
     },
   });
 }
@@ -115,13 +117,15 @@ function refuseLater(refused: WorkClientsAction): void {
       if (action === refused) {
         throw new ForbiddenError(`refused ${WorkClientsAction[action]} later`);
       }
+
+      return true;
     },
   });
 }
 
 test("authorize", () => {
   test("an async hook that rejects Manage refuses the five rpc functions and nothing is written", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const client = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
     const archived = archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
@@ -157,7 +161,7 @@ test("authorize", () => {
   });
 
   test("an async hook that rejects Read refuses both loads, and the other action still writes", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const client = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
     const before = stored();
@@ -216,12 +220,91 @@ test("authorize", () => {
     equal(listClients().length, 0);
   });
 
+  test("a hook that returns nothing is refused, by every function and for what a page shows", () => {
+    configure({}, { authorize: () => true });
+
+    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const before = stored();
+
+    // An app written for the old rule: its hook checks and returns nothing.
+    configure({}, { authorize: (() => {}) as unknown as () => boolean });
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(GUARDED[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+        assert(err.message.includes("returns true"), `${name} says what the hook must return`);
+      }
+    }
+
+    equal(stored(), before);
+
+    // Read is allowed and the two other answers are nothing: the page loads
+    // with no rate, no amount and no button.
+    configure({}, {
+      authorize: ((action: WorkClientsAction) => {
+        if (action === WorkClientsAction.Read) {
+          return true;
+        }
+      }) as unknown as () => boolean,
+    });
+
+    const one = settle(clientLoad({ params: { id: client.id }, query: {} } as unknown as Request, RESPONSE));
+
+    equal(one.canReadAmounts, false);
+    equal(one.canManage, false);
+    equal(one.client.defaultRateCents, 0);
+  });
+
+  test("an async hook that returns true is allowed", () => {
+    configure({}, { authorize: async () => true });
+
+    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const one = settle(clientLoad({ params: { id: client.id }, query: {} } as unknown as Request, RESPONSE));
+
+    equal(stored(), "Alder Dental active");
+    equal(one.canReadAmounts, true);
+    equal(one.canManage, true);
+    equal(one.client.defaultRateCents, 12300);
+  });
+
+  test("an async hook that returns false is refused, and false for ReadAmounts alone hides the rate", () => {
+    configure({}, { authorize: () => true });
+
+    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const before = stored();
+
+    configure({}, { authorize: async () => false });
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(GUARDED[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+      }
+    }
+
+    equal(stored(), before);
+
+    configure({}, { authorize: async (action) => action !== WorkClientsAction.ReadAmounts });
+
+    const one = settle(clientLoad({ params: { id: client.id }, query: {} } as unknown as Request, RESPONSE));
+
+    equal(one.canReadAmounts, false);
+    equal(one.canManage, true);
+    equal(one.client.defaultRateCents, 0);
+    equal(one.amounts, null);
+  });
+
   test("a hook that takes no argument allows every action", () => {
     let asked = 0;
 
     configure({}, {
       authorize: () => {
         asked++;
+
+        return true;
       },
     });
 
@@ -237,7 +320,7 @@ test("authorize", () => {
     let amountsAsked = 0;
 
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
       amounts: (clientId) => {
         amountsAsked++;
 
@@ -260,6 +343,8 @@ test("authorize", () => {
         if (action === WorkClientsAction.ReadAmounts) {
           throw new ForbiddenError("refused ReadAmounts");
         }
+
+        return true;
       },
       amounts: (clientId) => {
         amountsAsked++;
@@ -290,7 +375,7 @@ test("authorize", () => {
   });
 
   test("an async hook that rejects ReadAmounts is waited for, so the loads hold no rate and no amount", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
 
@@ -299,6 +384,8 @@ test("authorize", () => {
         if (action === WorkClientsAction.ReadAmounts) {
           throw new ForbiddenError("refused ReadAmounts later");
         }
+
+        return true;
       },
       amounts: async (clientId) => [{ clientId: clientId ?? client.id, owedCents: 98765, unbilledCents: 43210 }],
     });
@@ -315,7 +402,7 @@ test("authorize", () => {
   });
 
   test("an async hook that rejects Manage is waited for, so the pages have no button that changes a client", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
 
@@ -342,6 +429,8 @@ test("authorize", () => {
         if (action === WorkClientsAction.ReadAmounts) {
           throw new Error("the roles could not be read");
         }
+
+        return true;
       },
     });
 

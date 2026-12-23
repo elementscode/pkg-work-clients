@@ -21,15 +21,17 @@ export interface WorkClientsOptions {
  */
 export interface WorkClientsHooks {
   /**
-   * Decides whether the current session may take the action. It throws to
-   * refuse. Every page's load function and every `@rpc` function of the
+   * Decides whether the current session may take the action. It returns
+   * true to allow it. Any other answer refuses: false, nothing, or no
+   * `authorize` passed. It may also throw to refuse, such as an AuthError
+   * that sends a signed-out person to sign in, and that error is thrown on
+   * unchanged. Every page's load function and every `@rpc` function of the
    * package calls it first with the action the function performs, and waits
-   * for a promise it returns. With no `authorize` passed, they refuse. A
-   * page's load function also asks it for ReadAmounts and Manage, and a
-   * ForbiddenError for either leaves the rates, the amounts or the buttons
-   * out of the page.
+   * for a promise it returns. A page's load function also asks it for
+   * ReadAmounts and Manage, and an answer that is not true for either
+   * leaves the rates, the amounts or the buttons out of the page.
    */
-  authorize?: (action: WorkClientsAction) => unknown;
+  authorize?: (action: WorkClientsAction) => boolean | Promise<boolean>;
 
   /**
    * What each client owes on invoices and the value of its unbilled work,
@@ -85,26 +87,27 @@ export function workClientsHooks(): WorkClientsHooks {
 }
 
 /**
- * Throws unless the app's `authorize` hook allows the current session to
- * take the action.
+ * Throws unless the app's `authorize` hook returns true for the action.
+ * The package decides: no hook, false, nothing or any other answer is a
+ * ForbiddenError. The hook's promise is waited for, and an error the hook
+ * throws is thrown on unchanged.
  *
  * @server
  */
 export function authorize(action: WorkClientsAction): void {
-  if (!hooks.authorize) {
+  if (settle(hooks.authorize?.(action)) !== true) {
     throw new ForbiddenError(
-      "@elements/work-clients: pass an authorize function to workClients.configure() to allow access.",
+      "@elements/work-clients: pass an authorize function that returns true to workClients.configure() to allow access.",
     );
   }
-
-  settle(hooks.authorize(action));
 }
 
 /**
- * Whether the app's `authorize` hook allows the action. A page asks it to
- * decide what to show, such as rates and amounts for the ReadAmounts
- * action, after its own action was authorized. It waits for a promise the
- * hook returns, so a hook that rejects later answers false.
+ * Whether the app's `authorize` hook returns true for the action. A page
+ * asks it to decide what to show, such as rates and amounts for the
+ * ReadAmounts action, after its own action was authorized. Only true is
+ * yes. It waits for a promise the hook returns, so a hook that answers
+ * false later, or rejects later with a ForbiddenError, answers false.
  *
  * @server
  */
