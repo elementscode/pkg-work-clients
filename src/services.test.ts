@@ -175,7 +175,7 @@ test("services", () => {
 
     equal(
       messagesFor(() => saveClient({ name: "Alder Dental", defaultRateCents: 0, userId: "ana" }), "userId"),
-      ["That is not a user's id."],
+      ["userId must be the user's id, a UUID."],
     );
   });
 

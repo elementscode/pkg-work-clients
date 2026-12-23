@@ -273,7 +273,7 @@ function checkClient(client: NewClient): void {
     }
 
     if (client.userId && !ID.test(client.userId)) {
-      errors.add("userId", "That is not a user's id.");
+      errors.add("userId", "userId must be the user's id, a UUID.");
     }
 
     if (client.userId && !errors.has("userId") && userTaken(client.userId, client.id)) {
