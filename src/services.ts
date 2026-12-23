@@ -553,6 +553,14 @@ export function clientOptions(): ClientOption[] {
 }
 
 /**
+ * A client as a person who may not see rates is given it: the default rate
+ * is 0, and the pages do not draw it.
+ */
+export function clientWithoutRate(client: Client): Client {
+  return { ...client, defaultRateCents: 0 };
+}
+
+/**
  * Whether the app passed an amounts hook. Without one no client has
  * amounts, and the pages show a dash in place of each.
  *

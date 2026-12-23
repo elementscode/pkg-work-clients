@@ -1,8 +1,9 @@
 import { Request, Response } from "@elements/app";
-import { authorize, workClientsOptions } from "../../configure";
+import { allowed, authorize, workClientsOptions } from "../../configure";
 import { Client, ClientAmounts, ClientSection, Contact, WorkClientsAction } from "../../models";
 import {
   amountsForClient,
+  clientWithoutRate,
   findClient,
   hasAmounts,
   listContacts,
@@ -19,6 +20,8 @@ export interface ClientData {
 
   /** The currency of every rate and amount, such as "USD". */
   currency: string;
+
+  /** The client. For a person without the ReadAmounts action its default rate is 0, and the page shows no rate. */
   client: Client;
 
   /** The client's contacts: the primary contact first, then by name. */
@@ -35,6 +38,16 @@ export interface ClientData {
 
   /** The sections the app's sections hook adds, in the order the page shows them. */
   sections: ClientSection[];
+
+  /**
+   * Whether the app's authorize hook allows ReadAmounts. When false the
+   * amounts hook is not asked, amounts is null, and the page shows no rate,
+   * unbilled work or amount owed.
+   */
+  canReadAmounts: boolean;
+
+  /** Whether the app's authorize hook allows Manage. When false the page has no button that changes the client or a contact. */
+  canManage: boolean;
 }
 
 /**
@@ -47,16 +60,19 @@ export interface ClientData {
 export default function load(req: Request, res: Response): ClientData {
   authorize(WorkClientsAction.Read);
 
+  const canReadAmounts = allowed(WorkClientsAction.ReadAmounts);
   const client = findClient(String(req.params?.id ?? ""));
 
   return {
     title: client.name,
     path: workClientsOptions().path,
     currency: workClientsOptions().currency,
-    client,
+    client: canReadAmounts ? client : clientWithoutRate(client),
     contacts: listContacts(client.id),
-    amounts: amountsForClient(client.id),
+    amounts: canReadAmounts ? amountsForClient(client.id) : null,
     hasAmounts: hasAmounts(),
     sections: sectionsFor(client),
+    canReadAmounts,
+    canManage: allowed(WorkClientsAction.Manage),
   };
 }

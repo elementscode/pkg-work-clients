@@ -2,7 +2,9 @@ import { ForbiddenError, Request, Response, test, assert, equal, throws, db } fr
 import { configure, settle } from "./configure";
 import { ClientStatus, WorkClientsAction } from "./models";
 import clientLoad from "./pages/client";
+import { Client } from "./pages/client/template";
 import clientsLoad from "./pages/clients";
+import { Clients } from "./pages/clients/template";
 import {
   archiveClient,
   clientOptions,
@@ -25,11 +27,15 @@ const REQUEST = { params: {}, query: {} } as unknown as Request;
 
 const RESPONSE = {} as unknown as Response;
 
-const ACTIONS = [WorkClientsAction.Read, WorkClientsAction.Manage];
+/* The actions that guard a function. ReadAmounts guards none: a load asks
+   for it to decide what its data holds. */
+type GuardAction = WorkClientsAction.Read | WorkClientsAction.Manage;
+
+const ACTIONS: GuardAction[] = [WorkClientsAction.Read, WorkClientsAction.Manage];
 
 /* Every function a browser can reach, under the action it passes to the
    authorize hook. */
-const GUARDED: Record<WorkClientsAction, Record<string, () => unknown>> = {
+const GUARDED: Record<GuardAction, Record<string, () => unknown>> = {
   [WorkClientsAction.Read]: {
     "clients load": () => clientsLoad(REQUEST, RESPONSE),
     "client load": () => clientLoad(REQUEST, RESPONSE),
@@ -47,7 +53,7 @@ const GUARDED: Record<WorkClientsAction, Record<string, () => unknown>> = {
 /* One call of each action that returns when the hook allows it. A call
    through this table is not awaited by the build, so each caller passes it
    to settle(), which is. */
-const ALLOWED: Record<WorkClientsAction, () => unknown> = {
+const ALLOWED: Record<GuardAction, () => unknown> = {
   [WorkClientsAction.Read]: () => clientsLoad(REQUEST, RESPONSE),
   [WorkClientsAction.Manage]: () => saveClient({ name: "Northwind Studio", defaultRateCents: 15000 }),
 };
@@ -66,7 +72,7 @@ function refuse(refused: WorkClientsAction): void {
 
 /* Checks that a hook which refuses one action refuses every function of
    that action, and no function of the other action. */
-function refusesOnly(refused: WorkClientsAction): void {
+function refusesOnly(refused: GuardAction): void {
   refuse(refused);
 
   for (const [name, call] of Object.entries(GUARDED[refused])) {
@@ -223,7 +229,123 @@ test("authorize", () => {
       settle(ALLOWED[action]());
     }
 
-    equal(asked, ACTIONS.length);
+    // The load asks for Read, ReadAmounts and Manage, and saveClient for Manage.
+    equal(asked, 4);
+  });
+
+  test("a hook that refuses ReadAmounts leaves rates and amounts out of both loads and both pages", () => {
+    let amountsAsked = 0;
+
+    configure({}, {
+      authorize: () => {},
+      amounts: (clientId) => {
+        amountsAsked++;
+
+        return clientId ? [{ clientId, owedCents: 98765, unbilledCents: 43210 }] : [];
+      },
+    });
+
+    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const request = { params: { id: client.id }, query: {} } as unknown as Request;
+    const open = settle(clientLoad(request, RESPONSE));
+
+    equal(open.canReadAmounts, true);
+    equal(open.client.defaultRateCents, 12300);
+    equal(open.amounts?.owedCents, 98765);
+    assert(new Client({ data: open }).toHtml().includes("$123.00/hr"), "a person with ReadAmounts sees the rate");
+    equal(amountsAsked, 1);
+
+    configure({}, {
+      authorize: (action) => {
+        if (action === WorkClientsAction.ReadAmounts) {
+          throw new ForbiddenError("refused ReadAmounts");
+        }
+      },
+      amounts: (clientId) => {
+        amountsAsked++;
+
+        return clientId ? [{ clientId, owedCents: 98765, unbilledCents: 43210 }] : [];
+      },
+    });
+
+    const list = settle(clientsLoad(REQUEST, RESPONSE));
+    const one = settle(clientLoad(request, RESPONSE));
+
+    equal(list.canReadAmounts, false);
+    equal(list.canManage, true);
+    equal(list.clients.map((each) => each.defaultRateCents), [0]);
+    equal(list.amounts, []);
+    equal(one.canReadAmounts, false);
+    equal(one.client.defaultRateCents, 0);
+    equal(one.amounts, null);
+    equal(amountsAsked, 1, "the amounts hook is not asked for a person who may not see amounts");
+
+    for (const page of [new Clients({ data: list }).toHtml(), new Client({ data: one }).toHtml()]) {
+      assert(page.includes("Alder Dental"), "the client is still shown");
+      assert(!page.includes("$"), "no dollar amount is drawn");
+      assert(!page.includes("Hourly rate"), "no rate is drawn");
+      assert(!page.includes("Owes"), "no amount owed is drawn");
+      assert(!page.includes("Unbilled"), "no unbilled amount is drawn");
+    }
+  });
+
+  test("an async hook that rejects ReadAmounts is waited for, so the loads hold no rate and no amount", () => {
+    configure({}, { authorize: () => {} });
+
+    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+
+    configure({}, {
+      authorize: async (action) => {
+        if (action === WorkClientsAction.ReadAmounts) {
+          throw new ForbiddenError("refused ReadAmounts later");
+        }
+      },
+      amounts: async (clientId) => [{ clientId: clientId ?? client.id, owedCents: 98765, unbilledCents: 43210 }],
+    });
+
+    const list = settle(clientsLoad(REQUEST, RESPONSE));
+    const one = settle(clientLoad({ params: { id: client.id }, query: {} } as unknown as Request, RESPONSE));
+
+    equal(list.canReadAmounts, false);
+    equal(list.clients.map((each) => each.defaultRateCents), [0]);
+    equal(list.amounts, []);
+    equal(one.canReadAmounts, false);
+    equal(one.client.defaultRateCents, 0);
+    equal(one.amounts, null);
+  });
+
+  test("an async hook that rejects Manage is waited for, so the pages have no button that changes a client", () => {
+    configure({}, { authorize: () => {} });
+
+    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+
+    saveContact({ clientId: client.id, name: "Ana Ruiz" });
+    refuseLater(WorkClientsAction.Manage);
+
+    const list = settle(clientsLoad(REQUEST, RESPONSE));
+    const one = settle(clientLoad({ params: { id: client.id }, query: {} } as unknown as Request, RESPONSE));
+
+    equal(list.canManage, false);
+    equal(one.canManage, false);
+    equal(one.canReadAmounts, true);
+    assert(!new Clients({ data: list }).toHtml().includes("Add client"), "no Add client button");
+
+    const page = new Client({ data: one }).toHtml();
+
+    assert(!page.includes("Archive"), "no Archive button");
+    assert(!page.includes("Add contact</button>") && !page.includes("Remove"), "no contact buttons");
+  });
+
+  test("an error from the hook that is not a refusal is thrown by the load", () => {
+    configure({}, {
+      authorize: async (action) => {
+        if (action === WorkClientsAction.ReadAmounts) {
+          throw new Error("the roles could not be read");
+        }
+      },
+    });
+
+    equal(throws(() => clientsLoad(REQUEST, RESPONSE)).message, "the roles could not be read");
   });
 
   test("the reads an app calls from its hooks and jobs ask no hook", () => {

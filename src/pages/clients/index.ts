@@ -1,7 +1,7 @@
 import { Request, Response } from "@elements/app";
-import { authorize, workClientsOptions } from "../../configure";
+import { allowed, authorize, workClientsOptions } from "../../configure";
 import { Client, ClientAmounts, ClientFilter, ClientStatus, WorkClientsAction } from "../../models";
-import { amountsFor, hasAmounts, listClients } from "../../services";
+import { amountsFor, clientWithoutRate, hasAmounts, listClients } from "../../services";
 
 /** What the clients page shows. */
 export interface ClientsData {
@@ -17,7 +17,10 @@ export interface ClientsData {
   /** Which clients are listed, from the query's status. */
   filter: ClientFilter;
 
-  /** The listed clients, by name. */
+  /**
+   * The listed clients, by name. For a person without the ReadAmounts
+   * action each has a default rate of 0, and the page shows no rate.
+   */
   clients: Client[];
 
   /**
@@ -29,6 +32,16 @@ export interface ClientsData {
 
   /** False when the app passed no amounts hook. No client then has a row in amounts. */
   hasAmounts: boolean;
+
+  /**
+   * Whether the app's authorize hook allows ReadAmounts. When false the
+   * amounts hook is not asked, amounts is empty, and the page has no rate,
+   * unbilled or owes column.
+   */
+  canReadAmounts: boolean;
+
+  /** Whether the app's authorize hook allows Manage. When false the page has no Add client button. */
+  canManage: boolean;
 }
 
 /** The filter a ?status= value names. Active when it names none. */
@@ -62,6 +75,7 @@ function statusOf(filter: ClientFilter): ClientStatus | undefined {
 export default function load(req: Request, res: Response): ClientsData {
   authorize(WorkClientsAction.Read);
 
+  const canReadAmounts = allowed(WorkClientsAction.ReadAmounts);
   const filter = parseFilter(req.query?.status);
   const clients = listClients({ status: statusOf(filter) });
 
@@ -70,8 +84,10 @@ export default function load(req: Request, res: Response): ClientsData {
     path: workClientsOptions().path,
     currency: workClientsOptions().currency,
     filter,
-    clients,
-    amounts: amountsFor(clients),
+    clients: canReadAmounts ? clients : clients.map(clientWithoutRate),
+    amounts: canReadAmounts ? amountsFor(clients) : [],
     hasAmounts: hasAmounts(),
+    canReadAmounts,
+    canManage: allowed(WorkClientsAction.Manage),
   };
 }

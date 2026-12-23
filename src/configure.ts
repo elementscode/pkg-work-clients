@@ -24,7 +24,10 @@ export interface WorkClientsHooks {
    * Decides whether the current session may take the action. It throws to
    * refuse. Every page's load function and every `@rpc` function of the
    * package calls it first with the action the function performs, and waits
-   * for a promise it returns. With no `authorize` passed, they refuse.
+   * for a promise it returns. With no `authorize` passed, they refuse. A
+   * page's load function also asks it for ReadAmounts and Manage, and a
+   * ForbiddenError for either leaves the rates, the amounts or the buttons
+   * out of the page.
    */
   authorize?: (action: WorkClientsAction) => unknown;
 
@@ -95,6 +98,28 @@ export function authorize(action: WorkClientsAction): void {
   }
 
   settle(hooks.authorize(action));
+}
+
+/**
+ * Whether the app's `authorize` hook allows the action. A page asks it to
+ * decide what to show, such as rates and amounts for the ReadAmounts
+ * action, after its own action was authorized. It waits for a promise the
+ * hook returns, so a hook that rejects later answers false.
+ *
+ * @server
+ */
+export function allowed(action: WorkClientsAction): boolean {
+  try {
+    authorize(action);
+
+    return true;
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      return false;
+    }
+
+    throw err;
+  }
 }
 
 /**

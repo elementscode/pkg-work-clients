@@ -168,7 +168,7 @@ function openAdd(form: ClientFormState): void {
         <p class="lede">{countLabel(data)}</p>
       </div>
 
-      <Button variant="primary" onclick={() => openAdd(form)}>
+      <Button e:if={data.canManage} variant="primary" onclick={() => openAdd(form)}>
         <Icon name="plus" />
         Add client
       </Button>
@@ -192,10 +192,10 @@ function openAdd(form: ClientFormState): void {
           <tr>
             <TableHead>Client</TableHead>
             <TableHead>City</TableHead>
-            <TableHead align="end">Hourly rate</TableHead>
+            <TableHead e:if={data.canReadAmounts} align="end">Hourly rate</TableHead>
             <TableHead>Terms</TableHead>
-            <TableHead align="end">Unbilled</TableHead>
-            <TableHead align="end">Owes</TableHead>
+            <TableHead e:if={data.canReadAmounts} align="end">Unbilled</TableHead>
+            <TableHead e:if={data.canReadAmounts} align="end">Owes</TableHead>
             <TableHead>Status</TableHead>
           </tr>
         </thead>
@@ -207,17 +207,17 @@ function openAdd(form: ClientFormState): void {
               </a>
             </TableCell>
             <TableCell>{place(row.client)}</TableCell>
-            <TableCell align="end">{rate(data, row.client)}</TableCell>
+            <TableCell e:if={data.canReadAmounts} align="end">{rate(data, row.client)}</TableCell>
             <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
-            <TableCell align="end">{unbilled(data, row.amounts)}</TableCell>
-            <TableCell align="end">{owed(data, row.amounts)}</TableCell>
+            <TableCell e:if={data.canReadAmounts} align="end">{unbilled(data, row.amounts)}</TableCell>
+            <TableCell e:if={data.canReadAmounts} align="end">{owed(data, row.amounts)}</TableCell>
             <TableCell>
               <Badge e:if={isActive(row.client)} variant="success" dot>Active</Badge>
               <Badge e:else variant="neutral">Archived</Badge>
             </TableCell>
           </tr>
         </tbody>
-        <tfoot>
+        <tfoot e:if={data.canReadAmounts}>
           <tr class="work-clients-clients-total">
             <TableHead scope="row" colspan={4}>Total</TableHead>
             <TableCell align="end">{unbilled(data, total(data))}</TableCell>
@@ -237,7 +237,7 @@ function openAdd(form: ClientFormState): void {
     >
       <Icon slot="icon" name="user" />
       <EmptyContent>
-        <Button variant="primary" onclick={() => openAdd(form)}>Add client</Button>
+        <Button e:if={data.canManage} variant="primary" onclick={() => openAdd(form)}>Add client</Button>
       </EmptyContent>
     </Empty>
 

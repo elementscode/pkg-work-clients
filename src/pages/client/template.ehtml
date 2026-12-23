@@ -279,7 +279,7 @@ function removeContact(state: ClientState, contact: Contact): void {
           </div>
         </div>
 
-        <div class="cluster is-sm">
+        <div e:if={data.canManage} class="cluster is-sm">
           <Button onclick={() => openEdit(state)}>
             <Icon name="pencil" />
             Edit
@@ -299,16 +299,19 @@ function removeContact(state: ClientState, contact: Contact): void {
 
     <div class="stat-cards">
       <StatCard
+        e:if={data.canReadAmounts}
         label="Owes"
         value={owed(data)}
         note="On invoices not yet paid"
       />
       <StatCard
+        e:if={data.canReadAmounts}
         label="Unbilled"
         value={unbilled(data)}
         note="Work not yet on an invoice"
       />
       <StatCard
+        e:if={data.canReadAmounts}
         label="Hourly rate"
         value={formatRate(state.client.defaultRateCents, data.currency)}
         note="The client's default rate"
@@ -332,7 +335,7 @@ function removeContact(state: ClientState, contact: Contact): void {
     </Card>
 
     <Card title="Contacts" description={contactCount(state.contacts)}>
-      <Button slot="action" size="sm" onclick={() => openAddContact(state)}>
+      <Button e:if={data.canManage} slot="action" size="sm" onclick={() => openAddContact(state)}>
         <Icon name="plus" />
         Add contact
       </Button>
@@ -364,7 +367,7 @@ function removeContact(state: ClientState, contact: Contact): void {
                 </TableCell>
                 <TableCell>{contact.phone ?? ""}</TableCell>
                 <TableCell align="end">
-                  <span class="cluster is-xs justify-end">
+                  <span e:if={data.canManage} class="cluster is-xs justify-end">
                     <Button
                       variant="ghost"
                       size="sm"

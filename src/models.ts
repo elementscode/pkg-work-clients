@@ -5,6 +5,12 @@ export enum WorkClientsAction {
 
   /** Add, change, archive and restore a client, and add, change and delete its contacts. */
   Manage,
+
+  /**
+   * See hourly rates, what a client owes and the value of its unbilled work.
+   * The pages leave them out of their data for a person who may not.
+   */
+  ReadAmounts,
 }
 
 /**
