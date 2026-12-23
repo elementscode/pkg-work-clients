@@ -11,7 +11,7 @@ and the client's projects and invoices to the package through hooks.
 
 ## Integration
 
-The examples are copied from the reference app `apps/services`, except where
+The examples are copied from the scaffold `apps/services`, except where
 a line says otherwise. `apps/services` also installs `@elements/auth`,
 `@elements/work-tasks` and `@elements/accounting-invoices`, which the hooks
 below read.
@@ -22,7 +22,7 @@ below read.
 elements install @elements/work-clients
 ```
 
-### Config
+### Config Keys
 
 The package reads one section of the app's `config.jsoc`. Both keys have a
 default and work in development and in production as written here. No key
@@ -62,7 +62,7 @@ workClients.configure(config.workClients, {
 The package has two pages: the clients page and the page of one client. Each
 is a page of the app, which holds `<html>` and the app's layout. This is the
 clients page of `apps/services`. `shellFor`, `Shell`, `SiteLayout` and the
-favicon are files of that app. The page of one client is written the same way
+favicon are files of that scaffold. The page of one client is written the same way
 with `pages/client`, `ClientData` and `<Client {data} />`.
 
 ```ts app/pages/clients/list/index.ts
@@ -258,7 +258,7 @@ function clientNames(): { id: string; name: string; defaultRateCents: number }[]
 ```
 
 `onSaved` is called after a client is added, changed, archived or restored,
-in the same `db.tx()`, and a throw rolls the write back. No reference app
+in the same `db.tx()`, and a throw rolls the write back. No scaffold
 passes it. This example is compiled and run by the package's test
 `src/readme.test.ts`, which passes a hook that allows every action where the
 app passes `authorizeWorkClients`:
