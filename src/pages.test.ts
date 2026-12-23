@@ -37,6 +37,8 @@ import { Clients } from "./pages/clients/template";
 import { archiveClient, saveClient, saveContact } from "./services";
 import { ClientFacts } from "./templates/client-facts";
 
+/* The client names in this file are in no other test file: see the note
+   at the top of schema.test.ts. */
 const NO_ID = "00000000-0000-4000-8000-000000000000";
 
 const RESPONSE = {} as unknown as Response;
@@ -66,7 +68,7 @@ function actions(page: string): string[] {
 
 function northwind(): ClientRow {
   return saveClient({
-    name: "Northwind Studio",
+    name: "Northgate Studio",
     billingEmail: "billing@northwind.example",
     addressLine1: "410 Alder St",
     addressLine2: "Suite 2",
@@ -118,9 +120,9 @@ test("pages", () => {
     configure({ currency: "EUR" },{ authorize: () => true });
 
     const studio = northwind();
-    const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+    const alder = saveClient({ name: "Aspen Dental", defaultRateCents: 12000 });
 
-    archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
+    archiveClient(saveClient({ name: "Brook Legal", defaultRateCents: 0 }).id);
 
     const data = clientsLoad(request({}), RESPONSE);
 
@@ -137,18 +139,18 @@ test("pages", () => {
     configure({}, { authorize: () => true });
 
     northwind();
-    archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
+    archiveClient(saveClient({ name: "Brook Legal", defaultRateCents: 0 }).id);
 
     const archived = clientsLoad(request({}, { status: "archived" }), RESPONSE);
     const all = clientsLoad(request({}, { status: "all" }), RESPONSE);
     const other = clientsLoad(request({}, { status: "paused" }), RESPONSE);
 
     equal(archived.filter, ClientFilter.Archived);
-    equal(archived.clients.map((client) => client.name), ["Birch Legal"]);
+    equal(archived.clients.map((client) => client.name), ["Brook Legal"]);
     equal(all.filter, ClientFilter.All);
-    equal(all.clients.map((client) => client.name), ["Birch Legal", "Northwind Studio"]);
+    equal(all.clients.map((client) => client.name), ["Brook Legal", "Northgate Studio"]);
     equal(other.filter, ClientFilter.Active);
-    equal(other.clients.map((client) => client.name), ["Northwind Studio"]);
+    equal(other.clients.map((client) => client.name), ["Northgate Studio"]);
     equal(parseFilter(undefined), ClientFilter.Active);
     equal(parseFilter(["archived"]), ClientFilter.Active);
   });
@@ -166,7 +168,7 @@ test("pages", () => {
     });
 
     const studio = northwind();
-    const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+    const alder = saveClient({ name: "Aspen Dental", defaultRateCents: 12000 });
     const data = clientsLoad(request({}), RESPONSE);
 
     equal(asked, "every client");
@@ -187,11 +189,11 @@ test("pages", () => {
 
     const studio = northwind();
 
-    saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+    saveClient({ name: "Aspen Dental", defaultRateCents: 12000 });
 
     const page = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}), RESPONSE) }).toHtml();
-    const alderRow = page.slice(page.indexOf("Alder Dental"), page.indexOf("Northwind Studio"));
-    const studioRow = page.slice(page.indexOf("Northwind Studio"), page.indexOf("Total"));
+    const alderRow = page.slice(page.indexOf("Aspen Dental"), page.indexOf("Northgate Studio"));
+    const studioRow = page.slice(page.indexOf("Northgate Studio"), page.indexOf("Total"));
     const totalRow = page.slice(page.indexOf("Total"));
 
     equal(alderRow.split("–").length - 1, 3, "a dash for the city, the unbilled work and what is owed");
@@ -283,14 +285,14 @@ test("pages", () => {
     });
 
     const studio = northwind();
-    const alder = saveClient({ name: "Alder Dental", defaultRateCents: 12000, paymentTermsDays: 0 });
+    const alder = saveClient({ name: "Aspen Dental", defaultRateCents: 12000, paymentTermsDays: 0 });
     const page = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}, { status: "all" }), RESPONSE) }).toHtml();
 
     assert(page.includes(">Clients</h1>"), "the page has its heading");
     assert(page.includes("2 clients"), "the header counts the clients");
     assert(page.includes(`href='/x-client/${studio.id}/view'`), "a client links to the address links.client gives");
     assert(page.includes(`href='/x-client/${alder.id}/view'`), "every client is linked");
-    assert(page.indexOf("Alder Dental") < page.indexOf("Northwind Studio"), "the rows are by name");
+    assert(page.indexOf("Aspen Dental") < page.indexOf("Northgate Studio"), "the rows are by name");
     assert(page.includes("Portland, OR"), "the city and region are shown");
     assert(page.includes("$150.00/hr"), "the hourly rate is shown");
     assert(page.includes("Net 15"), "the terms are shown");
@@ -374,7 +376,7 @@ test("pages", () => {
     configure({}, { authorize: () => true });
 
     northwind();
-    saveClient({ name: "Alder Dental", defaultRateCents: 0 });
+    saveClient({ name: "Aspen Dental", defaultRateCents: 0 });
     archiveClient(saveClient({ name: "North Coast Legal", defaultRateCents: 0 }).id);
 
     const active = clientsLoad(request({}, { q: " NORTH " }), RESPONSE);
@@ -382,9 +384,9 @@ test("pages", () => {
     const none = clientsLoad(request({}, { q: "100%" }), RESPONSE);
 
     equal(active.query, "NORTH");
-    equal(active.clients.map((client) => client.name), ["Northwind Studio"]);
+    equal(active.clients.map((client) => client.name), ["Northgate Studio"]);
     equal(active.total, 1);
-    equal(all.clients.map((client) => client.name), ["North Coast Legal", "Northwind Studio"]);
+    equal(all.clients.map((client) => client.name), ["North Coast Legal", "Northgate Studio"]);
     equal(none.total, 0);
 
     const page = new Clients({ links: CLIENTS_LINKS, data:none }).toHtml();
@@ -421,7 +423,7 @@ test("pages", () => {
   test("the clients page shows a dash for each amount when the app has no amounts hook", () => {
     configure({}, { authorize: () => true });
 
-    saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+    saveClient({ name: "Aspen Dental", defaultRateCents: 12000 });
 
     const page = new Clients({ links: CLIENTS_LINKS, data:clientsLoad(request({}), RESPONSE) }).toHtml();
 
@@ -451,7 +453,7 @@ test("pages", () => {
     const ana = saveContact({ clientId: studio.id, name: "Ana Ruiz", isPrimary: true });
     const data = clientLoad(request({ id: studio.id }), RESPONSE);
 
-    equal(data.title, "Northwind Studio");
+    equal(data.title, "Northgate Studio");
     equal(data.currency, "EUR");
     equal(data.client, studio);
     equal(data.contacts, [ana]);
@@ -494,7 +496,7 @@ test("pages", () => {
     const studio = northwind();
     const data = clientLoad(request({ id: studio.id }), RESPONSE);
 
-    equal(asked, [`amounts ${studio.id}`, "sections Northwind Studio"]);
+    equal(asked, [`amounts ${studio.id}`, "sections Northgate Studio"]);
     equal(data.hasAmounts, true);
     equal(data.amounts, { clientId: studio.id, owedCents: 250000, unbilledCents: 90000 });
     equal(data.sections, SECTIONS);
@@ -514,7 +516,7 @@ test("pages", () => {
 
     const page = new Client({ links: CLIENT_LINKS, data:clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
 
-    assert(page.includes(">Northwind Studio</h1>"), "the page is headed by the client's name");
+    assert(page.includes(">Northgate Studio</h1>"), "the page is headed by the client's name");
     assert(page.includes("Active"), "the status is shown");
     assert(page.includes("Archive"), "an active client can be archived");
     assert(page.includes("Edit"), "the client can be edited");
@@ -543,7 +545,7 @@ test("pages", () => {
   test("the client page of an archived client with no hooks, no address and no contacts", () => {
     configure({}, { authorize: () => true });
 
-    const alder = archiveClient(saveClient({ name: "Alder Dental", defaultRateCents: 0 }).id);
+    const alder = archiveClient(saveClient({ name: "Aspen Dental", defaultRateCents: 0 }).id);
     const page = new Client({ links: CLIENT_LINKS, data:clientLoad(request({ id: alder.id }), RESPONSE) }).toHtml();
 
     assert(page.includes("Archived"), "the status is shown");
@@ -560,14 +562,14 @@ test("pages", () => {
     configure({}, { authorize: () => true });
 
     const full = new ClientFacts({ client: northwind() }).toHtml();
-    const bare = new ClientFacts({ client: saveClient({ name: "Alder Dental", defaultRateCents: 0 }) }).toHtml();
+    const bare = new ClientFacts({ client: saveClient({ name: "Aspen Dental", defaultRateCents: 0 }) }).toHtml();
 
-    assert(full.includes("Northwind Studio"), "the name is shown");
+    assert(full.includes("Northgate Studio"), "the name is shown");
     assert(full.indexOf("410 Alder St") < full.indexOf("Suite 2"), "the street lines are in order");
     assert(full.indexOf("Suite 2") < full.indexOf("Portland, OR 97205"), "the city line follows the street");
     assert(full.indexOf("Portland, OR 97205") < full.indexOf("United States"), "the country is last");
     assert(full.includes("billing@northwind.example"), "the billing email is shown");
-    assert(bare.includes("Alder Dental"), "a client with no address still has its name");
+    assert(bare.includes("Aspen Dental"), "a client with no address still has its name");
     assert(!bare.includes("mailto:"), "no email link is drawn for a client with none");
   });
 
@@ -654,7 +656,7 @@ test("pages", () => {
     const blank = blankClientForm();
 
     equal(blank.terms, "30");
-    equal(toNewClient({ ...blank, name: "Alder Dental", rate: "$1,250.5", terms: " 45 " }).defaultRateCents, 125050);
+    equal(toNewClient({ ...blank, name: "Aspen Dental", rate: "$1,250.5", terms: " 45 " }).defaultRateCents, 125050);
     equal(toNewClient({ ...blank, rate: "150", terms: "45" }).paymentTermsDays, 45);
     equal(toNewClient({ ...blank, rate: "", terms: "soon" }).defaultRateCents, -1);
     equal(toNewClient({ ...blank, rate: "", terms: "soon" }).paymentTermsDays, -1);

@@ -19,6 +19,8 @@ import {
   saveContact,
 } from "./services";
 
+/* The client names in this file are in no other test file: see the note
+   at the top of schema.test.ts. */
 const NO_ID = "00000000-0000-4000-8000-000000000000";
 
 /* A request with no params and no query, and a response nothing reads. A
@@ -42,7 +44,7 @@ const GUARDED: Record<GuardAction, Record<string, () => unknown>> = {
   },
 
   [WorkClientsAction.Manage]: {
-    saveClient: () => saveClient({ name: "Northwind Studio", defaultRateCents: 15000 }),
+    saveClient: () => saveClient({ name: "Harbor Studio", defaultRateCents: 15000 }),
     archiveClient: () => archiveClient(NO_ID),
     restoreClient: () => restoreClient(NO_ID),
     saveContact: () => saveContact({ clientId: NO_ID, name: "Ana Ruiz" }),
@@ -56,7 +58,7 @@ function callAllowed(action: GuardAction): void {
   if (action === WorkClientsAction.Read) {
     clientsLoad(REQUEST, RESPONSE);
   } else {
-    saveClient({ name: "Northwind Studio", defaultRateCents: 15000 });
+    saveClient({ name: "Harbor Studio", defaultRateCents: 15000 });
   }
 }
 
@@ -129,14 +131,14 @@ test("authorize", () => {
   test("an async hook that rejects Manage refuses the five rpc functions and nothing is written", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
-    const archived = archiveClient(saveClient({ name: "Birch Legal", defaultRateCents: 0 }).id);
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12000 });
+    const archived = archiveClient(saveClient({ name: "Fir Legal", defaultRateCents: 0 }).id);
     const contact = saveContact({ clientId: client.id, name: "Ana Ruiz" });
     const before = stored();
 
     const calls: Record<string, () => unknown> = {
-      "saveClient add": () => saveClient({ name: "Northwind Studio", defaultRateCents: 15000 }),
-      "saveClient change": () => saveClient({ id: client.id, name: "Alder Dentistry", defaultRateCents: 1 }),
+      "saveClient add": () => saveClient({ name: "Harbor Studio", defaultRateCents: 15000 }),
+      "saveClient change": () => saveClient({ id: client.id, name: "Elm Dentistry", defaultRateCents: 1 }),
       archiveClient: () => archiveClient(client.id),
       restoreClient: () => restoreClient(archived.id),
       "saveContact add": () => saveContact({ clientId: client.id, name: "Ben Okafor", isPrimary: true }),
@@ -153,7 +155,7 @@ test("authorize", () => {
       equal(err.message, "refused Manage later");
     }
 
-    equal(before, "Alder Dental active, Birch Legal archived, Ana Ruiz false");
+    equal(before, "Elm Dental active, Fir Legal archived, Ana Ruiz false");
     equal(stored(), before);
     equal(findClient(archived.id).status, ClientStatus.Archived);
 
@@ -165,7 +167,7 @@ test("authorize", () => {
   test("an async hook that rejects Read refuses both loads, and the other action still writes", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12000 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12000 });
     const before = stored();
 
     refuseLater(WorkClientsAction.Read);
@@ -186,7 +188,7 @@ test("authorize", () => {
 
     saveContact({ clientId: client.id, name: "Ana Ruiz" });
 
-    equal(stored(), "Alder Dental active, Ana Ruiz false");
+    equal(stored(), "Elm Dental active, Ana Ruiz false");
   });
 
   test("a hook that refuses Read refuses both pages' load functions and nothing else", () => {
@@ -216,7 +218,7 @@ test("authorize", () => {
       },
     });
 
-    const err = throws(() => saveClient({ name: "Northwind Studio", defaultRateCents: 15000 }));
+    const err = throws(() => saveClient({ name: "Harbor Studio", defaultRateCents: 15000 }));
 
     assert(err instanceof ForbiddenError, `saveClient threw ${err}`);
     equal(listClients().length, 0);
@@ -225,7 +227,7 @@ test("authorize", () => {
   test("a hook that returns nothing is refused, by every function and for what a page shows", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300 });
     const before = stored();
 
     // An app written for the old rule: its hook checks and returns nothing.
@@ -261,10 +263,10 @@ test("authorize", () => {
   test("an async hook that returns true is allowed", () => {
     configure({}, { authorize: async () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300 });
     const one = clientLoad({ params: { id: client.id }, query: {} } as unknown as Request, RESPONSE);
 
-    equal(stored(), "Alder Dental active");
+    equal(stored(), "Elm Dental active");
     equal(one.canReadAmounts, true);
     equal(one.canManage, true);
     equal(one.client.defaultRateCents, 12300);
@@ -273,7 +275,7 @@ test("authorize", () => {
   test("an async hook that returns false is refused, and false for ReadAmounts alone hides the rate", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300 });
     const before = stored();
 
     configure({}, { authorize: async () => false });
@@ -329,7 +331,7 @@ test("authorize", () => {
       },
     });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300 });
     const request = { params: { id: client.id }, query: {} } as unknown as Request;
     const open = clientLoad(request, RESPONSE);
 
@@ -367,7 +369,7 @@ test("authorize", () => {
     equal(amountsAsked, 1, "the amounts hook is not asked for a person who may not see amounts");
 
     for (const page of [new Clients({ data: list, links: { client: (id) => `/x-client/${id}` } }).toHtml(), new Client({ data: one, links: { clients: "/x-clients" } }).toHtml()]) {
-      assert(page.includes("Alder Dental"), "the client is still shown");
+      assert(page.includes("Elm Dental"), "the client is still shown");
       assert(!page.includes("$"), "no dollar amount is drawn");
       assert(!page.includes("Hourly rate"), "no rate is drawn");
       assert(!page.includes("Owes"), "no amount owed is drawn");
@@ -378,7 +380,7 @@ test("authorize", () => {
   test("an async hook that rejects ReadAmounts is waited for, so the loads hold no rate and no amount", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300 });
 
     configure({}, {
       authorize: async (action) => {
@@ -405,7 +407,7 @@ test("authorize", () => {
   test("an async hook that rejects Manage is waited for, so the pages have no button that changes a client", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Alder Dental", defaultRateCents: 12300 });
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300 });
 
     saveContact({ clientId: client.id, name: "Ana Ruiz" });
     refuseLater(WorkClientsAction.Manage);

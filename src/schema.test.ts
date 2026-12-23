@@ -3,7 +3,14 @@ import { configure } from "./configure";
 import { CLIENT_STATUSES, ClientStatus } from "./models";
 import { archiveClient, findClient, listClients, listContacts, restoreClient, saveClient } from "./services";
 
-const USER_ID = "11111111-1111-4111-8111-111111111111";
+/*
+ * Test files run at the same time, each in its own database transaction,
+ * and a client's name and user are unique. Two files that add the same
+ * names in different orders each wait for the other, and Postgres stops one
+ * with "deadlock detected". So the names and the user id in this file are
+ * in no other test file.
+ */
+const USER_ID = "33333333-3333-4333-8333-333333333333";
 
 const NO_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -22,7 +29,7 @@ interface ClientColumns {
 }
 
 const CLIENT: ClientColumns = {
-  name: "Northwind Studio",
+  name: "Juniper Print",
   billingEmail: null,
   addressLine1: null,
   addressLine2: null,
@@ -120,7 +127,7 @@ test("schema", () => {
   test("each status of a client is stored and read back as its enum member", () => {
     configure({}, { authorize: () => true });
 
-    const client = saveClient({ name: "Northwind Studio", defaultRateCents: 15000 });
+    const client = saveClient({ name: "Juniper Print", defaultRateCents: 15000 });
 
     equal(client.status, ClientStatus.Active);
     equal(archiveClient(client.id).status, ClientStatus.Archived);
@@ -154,10 +161,10 @@ test("schema", () => {
     throws(() => insertClient({ name: "" }));
     throws(() => insertClient({ name: null }));
 
-    insertClient({ name: "Northwind Studio" });
+    insertClient({ name: "Juniper Print" });
 
-    throws(() => insertClient({ name: "NORTHWIND studio" }));
-    insertClient({ name: "Northwind Studios" });
+    throws(() => insertClient({ name: "JUNIPER print" }));
+    insertClient({ name: "Juniper Prints" });
   });
 
   test("text a client does not have is null, and an empty string is refused in every column", () => {
@@ -197,11 +204,11 @@ test("schema", () => {
   });
 
   test("a user signs in as one client at most, and any number of clients have no user", () => {
-    insertClient({ name: "Northwind Studio", userId: USER_ID });
-    insertClient({ name: "Alder Dental" });
-    insertClient({ name: "Birch Legal" });
+    insertClient({ name: "Juniper Print", userId: USER_ID });
+    insertClient({ name: "Maple Dental" });
+    insertClient({ name: "Oak Legal" });
 
-    throws(() => insertClient({ name: "Cedar Works", userId: USER_ID }));
+    throws(() => insertClient({ name: "Pine Works", userId: USER_ID }));
   });
 
   test("a change to a client or a contact sets its updatedAt, whatever the statement says", () => {
@@ -257,8 +264,8 @@ test("schema", () => {
   });
 
   test("a client has one primary contact at most, and each client has its own", () => {
-    const first = insertClient({ name: "Northwind Studio" });
-    const second = insertClient({ name: "Alder Dental" });
+    const first = insertClient({ name: "Juniper Print" });
+    const second = insertClient({ name: "Maple Dental" });
 
     insertContact(first, { name: "Ana Ruiz", isPrimary: true });
     insertContact(first, { name: "Ben Okafor" });
