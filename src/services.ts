@@ -1,0 +1,607 @@
+import { NotFoundError, db, validate } from "@elements/app";
+import { authorize, settle, workClientsHooks } from "./configure";
+import {
+  Client,
+  ClientAmounts,
+  ClientOption,
+  ClientSection,
+  ClientStatus,
+  Contact,
+  NewClient,
+  NewContact,
+  WorkClientsAction,
+  amountsOf,
+} from "./models";
+
+/* The shape of a row id. Any other text names no row, and is refused here
+   so it never reaches the database as a malformed id. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/* Text before an @, text after it, and a dot in the text after it. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/* Trimmed text, or null when it is left out or empty. */
+function textOrNull(value: string | null | undefined): string | null {
+  const text = String(value ?? "").trim();
+
+  if (text === "") {
+    return null;
+  }
+
+  return text;
+}
+
+/**
+ * Every client, by name. With a status, only the clients that have it.
+ *
+ * @server
+ */
+export function listClients(filter?: { status?: ClientStatus }): Client[] {
+  const status = filter?.status ?? null;
+
+  return db.query<Client>`
+    select
+      id,
+      createdAt,
+      updatedAt,
+      name,
+      billingEmail,
+      addressLine1,
+      addressLine2,
+      city,
+      region,
+      postalCode,
+      country,
+      defaultRateCents::float8 as defaultRateCents,
+      paymentTermsDays,
+      status,
+      userId
+    from workClients.clients
+    where
+      ${status}::text is null
+      or status = ${status}::workClients.clientStatus
+    order by
+      lower(name),
+      id
+  `.all();
+}
+
+/**
+ * The client with an id. Throws a NotFoundError when no client has it.
+ *
+ * @server
+ */
+export function findClient(id: string): Client {
+  if (!ID.test(String(id ?? ""))) {
+    throw new NotFoundError("No client has that id.");
+  }
+
+  const client = db.query<Client>`
+    select
+      id,
+      createdAt,
+      updatedAt,
+      name,
+      billingEmail,
+      addressLine1,
+      addressLine2,
+      city,
+      region,
+      postalCode,
+      country,
+      defaultRateCents::float8 as defaultRateCents,
+      paymentTermsDays,
+      status,
+      userId
+    from workClients.clients
+    where id = ${id}
+  `.first();
+
+  if (!client) {
+    throw new NotFoundError("No client has that id.");
+  }
+
+  return client;
+}
+
+/**
+ * The client a user signs in as, or null when the user is no client's.
+ * userId is an identity.users.id.
+ *
+ * @server
+ */
+export function findClientByUserId(userId: string): Client | null {
+  if (!ID.test(String(userId ?? ""))) {
+    return null;
+  }
+
+  const found = db.query<{ id: string }>`
+    select id
+    from workClients.clients
+    where userId = ${userId}
+  `.first();
+
+  if (!found) {
+    return null;
+  }
+
+  return findClient(found.id);
+}
+
+/* A client's values as they are stored: text trimmed, and empty text null. */
+function cleanClient(input: NewClient): NewClient {
+  return {
+    id: input.id || undefined,
+    name: String(input.name ?? "").trim(),
+    billingEmail: textOrNull(input.billingEmail),
+    addressLine1: textOrNull(input.addressLine1),
+    addressLine2: textOrNull(input.addressLine2),
+    city: textOrNull(input.city),
+    region: textOrNull(input.region),
+    postalCode: textOrNull(input.postalCode),
+    country: textOrNull(input.country),
+    defaultRateCents: input.defaultRateCents,
+    paymentTermsDays: input.paymentTermsDays ?? undefined,
+    userId: input.userId === undefined ? undefined : input.userId || null,
+  };
+}
+
+/* The id of another client that has the name, whatever its capitals. */
+function nameTaken(name: string, id: string | undefined): boolean {
+  const taken = db.query<{ id: string }>`
+    select id
+    from workClients.clients
+    where lower(name) = lower(${name})
+  `.first();
+
+  return taken !== undefined && taken.id !== id;
+}
+
+function userTaken(userId: string, id: string | undefined): boolean {
+  const taken = db.query<{ id: string }>`
+    select id
+    from workClients.clients
+    where userId = ${userId}
+  `.first();
+
+  return taken !== undefined && taken.id !== id;
+}
+
+/* Throws one ValidationError with a message for each value that is wrong. */
+function checkClient(client: NewClient): void {
+  validate(client, (client, errors) => {
+    if (client.id !== undefined && !ID.test(client.id)) {
+      errors.add("id", "No client has that id.");
+    }
+
+    if (client.name === "") {
+      errors.add("name", "Enter the client's name.");
+    }
+
+    if (!errors.has("name") && nameTaken(client.name, client.id)) {
+      errors.add("name", "Another client has this name.");
+    }
+
+    if (client.billingEmail && !EMAIL.test(client.billingEmail)) {
+      errors.add("billingEmail", "Enter an email address, such as billing@example.com.");
+    }
+
+    if (!Number.isInteger(client.defaultRateCents) || client.defaultRateCents < 0) {
+      errors.add("defaultRateCents", "Enter an hourly rate of 0 or more, such as 150.");
+    }
+
+    const days = client.paymentTermsDays;
+
+    if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > 365)) {
+      errors.add("paymentTermsDays", "Enter the days a client has to pay, from 0 to 365.");
+    }
+
+    if (client.userId && !ID.test(client.userId)) {
+      errors.add("userId", "That is not a user's id.");
+    }
+
+    if (client.userId && !errors.has("userId") && userTaken(client.userId, client.id)) {
+      errors.add("userId", "Another client signs in as this user.");
+    }
+  });
+}
+
+/* Reports a written client to the app's onSaved hook. The caller is inside
+   a db.tx(), so a throw in the hook rolls the write back. */
+function reportSaved(client: Client): Client {
+  const onSaved = workClientsHooks().onSaved;
+
+  if (onSaved) {
+    settle(onSaved(client));
+  }
+
+  return client;
+}
+
+/**
+ * Adds a client, or with an id, changes the client that has it. Text is
+ * trimmed and empty text is stored as null. paymentTermsDays and userId
+ * left out keep what the client has. Throws a ValidationError that names
+ * each field that is wrong: a missing name, a name another client has, an
+ * email with no @, a rate that is not a whole number of cents from 0, terms
+ * outside 0 to 365 days. Calls the app's onSaved hook in the same database
+ * transaction and returns the client.
+ *
+ * @rpc
+ */
+export function saveClient(input: NewClient): Client {
+  authorize(WorkClientsAction.Manage);
+
+  const client = cleanClient(input);
+
+  checkClient(client);
+
+  const terms = client.paymentTermsDays ?? null;
+  const keepsUser = client.userId === undefined;
+  const userId = client.userId ?? null;
+
+  return db.tx(() => {
+    if (client.id) {
+      const changed = db.query<{ id: string }>`
+        update workClients.clients
+        set
+          name = ${client.name},
+          billingEmail = ${client.billingEmail},
+          addressLine1 = ${client.addressLine1},
+          addressLine2 = ${client.addressLine2},
+          city = ${client.city},
+          region = ${client.region},
+          postalCode = ${client.postalCode},
+          country = ${client.country},
+          defaultRateCents = ${client.defaultRateCents},
+          paymentTermsDays = coalesce(${terms}::int, paymentTermsDays),
+          userId = case when ${keepsUser}::boolean then userId else ${userId}::uuid end
+        where id = ${client.id}
+        returning id
+      `.first();
+
+      if (!changed) {
+        throw new NotFoundError("No client has that id.");
+      }
+
+      return reportSaved(findClient(changed.id));
+    }
+
+    const added = db.query<{ id: string }>`
+      insert into workClients.clients (
+        name,
+        billingEmail,
+        addressLine1,
+        addressLine2,
+        city,
+        region,
+        postalCode,
+        country,
+        defaultRateCents,
+        paymentTermsDays,
+        userId
+      ) values (
+        ${client.name},
+        ${client.billingEmail},
+        ${client.addressLine1},
+        ${client.addressLine2},
+        ${client.city},
+        ${client.region},
+        ${client.postalCode},
+        ${client.country},
+        ${client.defaultRateCents},
+        coalesce(${terms}::int, 30),
+        ${userId}::uuid
+      )
+      returning id
+    `.firstOrThrow();
+
+    return reportSaved(findClient(added.id));
+  });
+}
+
+/* Sets the status of a client and reports it to the onSaved hook. */
+function setStatus(id: string, status: ClientStatus): Client {
+  findClient(id);
+
+  return db.tx(() => {
+    db.query`
+      update workClients.clients
+      set status = ${status}::workClients.clientStatus
+      where id = ${id}
+    `;
+
+    return reportSaved(findClient(id));
+  });
+}
+
+/**
+ * Archives a client: it keeps its rows and its page, and clientOptions()
+ * leaves it out. Calls the app's onSaved hook and returns the client.
+ *
+ * @rpc
+ */
+export function archiveClient(id: string): Client {
+  authorize(WorkClientsAction.Manage);
+
+  return setStatus(id, ClientStatus.Archived);
+}
+
+/**
+ * Makes an archived client active again. Calls the app's onSaved hook and
+ * returns the client.
+ *
+ * @rpc
+ */
+export function restoreClient(id: string): Client {
+  authorize(WorkClientsAction.Manage);
+
+  return setStatus(id, ClientStatus.Active);
+}
+
+/**
+ * The contacts of a client: the primary contact first, then by name.
+ *
+ * @server
+ */
+export function listContacts(clientId: string): Contact[] {
+  if (!ID.test(String(clientId ?? ""))) {
+    return [];
+  }
+
+  return db.query<Contact>`
+    select
+      id,
+      createdAt,
+      updatedAt,
+      clientId,
+      name,
+      title,
+      email,
+      phone,
+      isPrimary
+    from workClients.contacts
+    where clientId = ${clientId}
+    order by
+      isPrimary desc,
+      lower(name),
+      id
+  `.all();
+}
+
+function findContact(id: string): Contact {
+  const contact = db.query<Contact>`
+    select
+      id,
+      createdAt,
+      updatedAt,
+      clientId,
+      name,
+      title,
+      email,
+      phone,
+      isPrimary
+    from workClients.contacts
+    where id = ${id}
+  `.first();
+
+  if (!contact) {
+    throw new NotFoundError("No contact has that id.");
+  }
+
+  return contact;
+}
+
+/* A contact's values as they are stored: text trimmed, and empty text null. */
+function cleanContact(input: NewContact): NewContact {
+  return {
+    id: input.id || undefined,
+    clientId: String(input.clientId ?? ""),
+    name: String(input.name ?? "").trim(),
+    title: textOrNull(input.title),
+    email: textOrNull(input.email),
+    phone: textOrNull(input.phone),
+    isPrimary: input.isPrimary ?? undefined,
+  };
+}
+
+function checkContact(contact: NewContact): void {
+  validate(contact, (contact, errors) => {
+    if (contact.id !== undefined && !ID.test(contact.id)) {
+      errors.add("id", "No contact has that id.");
+    }
+
+    if (contact.name === "") {
+      errors.add("name", "Enter the contact's name.");
+    }
+
+    if (contact.email && !EMAIL.test(contact.email)) {
+      errors.add("email", "Enter an email address, such as ana@example.com.");
+    }
+  });
+}
+
+/**
+ * Adds a contact to a client, or with an id, changes the contact that has
+ * it. Text is trimmed and empty text is stored as null. Making a contact
+ * primary makes the client's other primary contact not primary, in the
+ * same database transaction. isPrimary left out keeps what the contact
+ * has, and a new contact is not primary. Throws a ValidationError for a
+ * missing name or an email with no @, and a NotFoundError when no client
+ * has clientId or the contact belongs to another client.
+ *
+ * @rpc
+ */
+export function saveContact(input: NewContact): Contact {
+  authorize(WorkClientsAction.Manage);
+
+  const contact = cleanContact(input);
+
+  checkContact(contact);
+  findClient(contact.clientId);
+
+  const primary = contact.isPrimary ?? null;
+
+  return db.tx(() => {
+    if (contact.isPrimary) {
+      db.query`
+        update workClients.contacts
+        set isPrimary = false
+        where
+          clientId = ${contact.clientId}
+          and isPrimary
+          and id is distinct from ${contact.id ?? null}::uuid
+      `;
+    }
+
+    if (contact.id) {
+      const changed = db.query<{ id: string }>`
+        update workClients.contacts
+        set
+          name = ${contact.name},
+          title = ${contact.title},
+          email = ${contact.email},
+          phone = ${contact.phone},
+          isPrimary = coalesce(${primary}::boolean, isPrimary)
+        where
+          id = ${contact.id}
+          and clientId = ${contact.clientId}
+        returning id
+      `.first();
+
+      if (!changed) {
+        throw new NotFoundError("This client has no contact with that id.");
+      }
+
+      return findContact(changed.id);
+    }
+
+    const added = db.query<{ id: string }>`
+      insert into workClients.contacts (
+        clientId,
+        name,
+        title,
+        email,
+        phone,
+        isPrimary
+      ) values (
+        ${contact.clientId},
+        ${contact.name},
+        ${contact.title},
+        ${contact.email},
+        ${contact.phone},
+        coalesce(${primary}::boolean, false)
+      )
+      returning id
+    `.firstOrThrow();
+
+    return findContact(added.id);
+  });
+}
+
+/**
+ * Deletes a contact. Throws a NotFoundError when no contact has the id.
+ *
+ * @rpc
+ */
+export function deleteContact(id: string): void {
+  authorize(WorkClientsAction.Manage);
+
+  if (!ID.test(String(id ?? ""))) {
+    throw new NotFoundError("No contact has that id.");
+  }
+
+  const deleted = db.query<{ id: string }>`
+    delete from workClients.contacts
+    where id = ${id}
+    returning id
+  `.first();
+
+  if (!deleted) {
+    throw new NotFoundError("No contact has that id.");
+  }
+}
+
+/**
+ * The hourly rate of a client in whole cents, billed when a task and its
+ * project name none. Throws a NotFoundError when no client has the id.
+ *
+ * @server
+ */
+export function clientRateCents(clientId: string): number {
+  return findClient(clientId).defaultRateCents;
+}
+
+/**
+ * The active clients by name, each with its id, name and hourly rate, for
+ * a select in another package's form.
+ *
+ * @server
+ */
+export function clientOptions(): ClientOption[] {
+  return db.query<ClientOption>`
+    select
+      id,
+      name,
+      defaultRateCents::float8 as defaultRateCents
+    from workClients.clients
+    where status = ${ClientStatus.Active}::workClients.clientStatus
+    order by
+      lower(name),
+      id
+  `.all();
+}
+
+/**
+ * Whether the app passed an amounts hook. Without one the pages show a dash
+ * in place of each amount.
+ *
+ * @server
+ */
+export function hasAmounts(): boolean {
+  return workClientsHooks().amounts !== undefined;
+}
+
+/**
+ * What each of the clients owes and has unbilled, one row per client in the
+ * order given, from the app's amounts hook. A client the hook returns no
+ * row for, and every client when there is no hook, has amounts of 0.
+ *
+ * @server
+ */
+export function amountsFor(clients: Client[]): ClientAmounts[] {
+  const amounts = workClientsHooks().amounts;
+  const rows = amounts ? settle(amounts()) : [];
+
+  return clients.map((client) => amountsOf(rows, client.id));
+}
+
+/**
+ * What one client owes and has unbilled, from the app's amounts hook called
+ * with the client's id. Amounts of 0 when the hook returns no row for it or
+ * there is no hook.
+ *
+ * @server
+ */
+export function amountsForClient(clientId: string): ClientAmounts {
+  const amounts = workClientsHooks().amounts;
+  const rows = amounts ? settle(amounts(clientId)) : [];
+
+  return amountsOf(rows, clientId);
+}
+
+/**
+ * The sections the app's sections hook adds to a client's page. None when
+ * there is no hook.
+ *
+ * @server
+ */
+export function sectionsFor(client: Client): ClientSection[] {
+  const sections = workClientsHooks().sections;
+
+  if (!sections) {
+    return [];
+  }
+
+  return settle(sections(client));
+}
