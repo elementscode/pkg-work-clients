@@ -1,6 +1,12 @@
 import "./style.css";
 import type { ClientData } from "./index";
 import { ValidationError } from "@elements/app";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
@@ -54,6 +60,18 @@ interface ClientState {
 
   /** Why the last archive, restore or remove was refused. */
   error: string;
+
+  /** True while the page asks whether to archive the client. */
+  confirmingArchive: boolean;
+
+  /** True while the page asks whether to remove a contact. */
+  confirmingRemove: boolean;
+
+  /** The contact the page asks about. It stays after the answer, so the question keeps its words while it closes. */
+  removing: Contact | null;
+
+  /** The selector of the control that takes the focus once a contact is removed, or "". */
+  focusAfterRemove: string;
 }
 
 /** One cell of a section's table. */
@@ -197,6 +215,22 @@ function openEdit(state: ClientState): void {
   state.form.open = true;
 }
 
+/* Restore acts at once. Archive asks first, so a second press on the button
+   in the same place never undoes the first. */
+function onToggleClick(state: ClientState): void {
+  if (isActive(state.client)) {
+    state.confirmingArchive = true;
+
+    return;
+  }
+
+  toggleStatus(state);
+}
+
+function archiveTitle(client: ClientRow): string {
+  return `Archive ${client.name}?`;
+}
+
 /* Archives an active client and restores an archived one. */
 function toggleStatus(state: ClientState): void {
   state.changingStatus = true;
@@ -267,11 +301,55 @@ function saveContactForm(state: ClientState): void {
   }
 }
 
-function removeContact(state: ClientState, contact: Contact): void {
+function askRemoveContact(state: ClientState, contact: Contact): void {
+  state.removing = contact;
+  state.focusAfterRemove = "";
+  state.confirmingRemove = true;
+}
+
+function removeTitle(state: ClientState): string {
+  if (state.removing === null) {
+    return "";
+  }
+
+  return `Remove ${state.removing.name} from ${state.client.name}?`;
+}
+
+function removeButton(contact: Contact): string {
+  return `[data-work-clients-remove="${contact.id}"]`;
+}
+
+/* The control that takes the focus when a contact's row is gone: Remove on
+   the row after it, else on the row before it, else Add contact. */
+function focusAfter(contacts: Contact[], contact: Contact): string {
+  const at = contacts.findIndex((each) => each.id === contact.id);
+  const next = contacts[at + 1] ?? contacts[at - 1];
+
+  if (next) {
+    return removeButton(next);
+  }
+
+  return "[data-work-clients-add-contact]";
+}
+
+/* Where the focus goes when the question closes: the control chosen by a
+   remove, or the button that asked. */
+function removeFinalFocus(state: ClientState): string | boolean {
+  return state.focusAfterRemove || true;
+}
+
+function removeContact(state: ClientState): void {
+  const contact = state.removing;
+
+  if (contact === null) {
+    return;
+  }
+
   state.error = "";
 
   try {
     deleteContact(contact.id);
+    state.focusAfterRemove = focusAfter(state.contacts, contact);
     state.contacts = state.contacts.filter((each) => each.id !== contact.id);
   } catch (err) {
     state.error = (err as Error).message;
@@ -293,6 +371,10 @@ function removeContact(state: ClientState, contact: Contact): void {
     contactForm: blankContactForm(),
     changingStatus: false,
     error: "",
+    confirmingArchive: false,
+    confirmingRemove: false,
+    removing: null,
+    focusAfterRemove: "",
   },
 )>
   <div class="work-clients-client stack is-xl">
@@ -310,7 +392,7 @@ function removeContact(state: ClientState, contact: Contact): void {
           slot="actions"
           class="work-clients-client-toggle"
           loading={state.changingStatus}
-          onclick={() => toggleStatus(state)}
+          onclick={() => onToggleClick(state)}
         >
           {toggleLabel(state.client)}
         </Button>
@@ -368,12 +450,18 @@ function removeContact(state: ClientState, contact: Contact): void {
       emptyTitle="No contacts yet"
       emptyDescription="Add the person you send invoices to."
     >
-      <Button e:if={data.canManage} slot="actions" size="sm" onclick={() => openAddContact(state)}>
+      <Button
+        e:if={data.canManage}
+        slot="actions"
+        size="sm"
+        data-work-clients-add-contact
+        onclick={() => openAddContact(state)}
+      >
         <Icon name="plus" />
         Add contact
       </Button>
 
-      <Table label="Contacts">
+      <Table label="Contacts" class="work-clients-client-contacts">
         <table>
           <thead>
             <tr>
@@ -404,7 +492,12 @@ function removeContact(state: ClientState, contact: Contact): void {
                   <Button variant="ghost" size="sm" onclick={() => openEditContact(state, contact)}>
                     Edit
                   </Button>
-                  <Button variant="ghost" size="sm" onclick={() => removeContact(state, contact)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-work-clients-remove={contact.id}
+                    onclick={() => askRemoveContact(state, contact)}
+                  >
                     Remove
                   </Button>
                 </span>
@@ -452,6 +545,28 @@ function removeContact(state: ClientState, contact: Contact): void {
     <slot/>
 
     <ClientForm form={state.form} onSaved={(client) => state.client = client} />
+
+    <AlertDialog
+      open={state.confirmingArchive}
+      title={archiveTitle(state.client)}
+      description="The client moves to the archived list with its contacts and its history. You can restore it."
+    >
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction onclick={() => toggleStatus(state)}>Archive</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
+
+    <AlertDialog
+      open={state.confirmingRemove}
+      title={removeTitle(state)}
+      finalFocus={() => removeFinalFocus(state)}
+    >
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="danger" onclick={() => removeContact(state)}>Remove</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
 
     <Dialog open={state.contactForm.open} title={contactTitle(state.contactForm)}>
       <form class="stack is-sm" onsubmit={() => saveContactForm(state)}>

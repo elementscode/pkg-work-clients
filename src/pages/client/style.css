@@ -12,6 +12,39 @@
     min-inline-size: 6rem;
   }
 
+  /* The contacts table gives each column a set share of the width, so a
+     row added or removed never changes a column. Below its least width the
+     table scrolls sideways in its frame. */
+  .work-clients-client-contacts table {
+    table-layout: fixed;
+    inline-size: 100%;
+    min-inline-size: 44rem;
+  }
+
+  .work-clients-client-contacts th:nth-child(1) {
+    inline-size: 26%;
+  }
+
+  .work-clients-client-contacts th:nth-child(2) {
+    inline-size: 18%;
+  }
+
+  .work-clients-client-contacts th:nth-child(3) {
+    inline-size: 26%;
+  }
+
+  .work-clients-client-contacts th:nth-child(4) {
+    inline-size: 14%;
+  }
+
+  .work-clients-client-contacts th:nth-child(5) {
+    inline-size: 16%;
+  }
+
+  .work-clients-client-contacts td {
+    overflow-wrap: anywhere;
+  }
+
   /* A message kept on its own line, with its height held while it is empty. */
   .work-clients-client-error {
     min-block-size: 1lh;
