@@ -35,6 +35,9 @@ const NO_ID = "00000000-0000-4000-8000-000000000000";
    refused load function throws before it reads either. */
 const REQUEST = { params: {}, query: {} } as unknown as Request;
 
+/* A request for the page of an id no client and no contact has. */
+const ABOUT_NO_ID = { params: { id: NO_ID }, query: {} } as unknown as Request;
+
 const RESPONSE = {} as unknown as Response;
 
 /* The actions that guard a function. ReadAmounts guards none: a load asks
@@ -63,9 +66,9 @@ const BY_HEADINGS = { fields: null, lifecycle: ClientLifecycle.Customer };
 const GUARDED: Record<GuardAction, Record<string, () => unknown>> = {
   [WorkClientsAction.Read]: {
     "clients load": () => clientsLoad(REQUEST, RESPONSE),
-    "client load": () => clientLoad(REQUEST, RESPONSE),
+    "client load": () => clientLoad(ABOUT_NO_ID, RESPONSE),
     "contacts load": () => contactsLoad(REQUEST, RESPONSE),
-    "contact load": () => contactLoad(REQUEST, RESPONSE),
+    "contact load": () => contactLoad(ABOUT_NO_ID, RESPONSE),
   },
 
   [WorkClientsAction.Manage]: {

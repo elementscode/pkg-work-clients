@@ -1,4 +1,4 @@
-import { Request, Response } from "@elements/app";
+import { NotFoundError, Request, Response } from "@elements/app";
 import { allowed, authorize, readSections, workClientsOptions } from "../../configure";
 import {
   Client,
@@ -16,6 +16,7 @@ import {
   clientWithoutRate,
   findClient,
   hasAmounts,
+  isId,
   listContacts,
   storedClient,
 } from "../../services";
@@ -94,7 +95,14 @@ export interface ClientData {
  * @server
  */
 export default function load(req: Request, res: Response, options: PageOptions = {}): ClientData {
-  const id = String(req.params?.id ?? "");
+  const id: unknown = req.params?.id;
+
+  // A value that is not the text of an id names no client, and the hook is
+  // not asked about it.
+  if (!isId(id)) {
+    throw new NotFoundError("No client has that id.");
+  }
+
   const stored = storedClient(id);
 
   // The hook is asked about the stored client, and about no client when

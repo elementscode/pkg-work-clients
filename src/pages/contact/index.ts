@@ -1,8 +1,15 @@
-import { Request, Response } from "@elements/app";
+import { NotFoundError, Request, Response } from "@elements/app";
 import { allowed, authorize } from "../../configure";
 import { Client, Contact, Owner, PageOptions, WorkClientsAction, Words } from "../../models";
 import { ownerView, shownOf } from "../../page-options";
-import { clientWithoutRate, findClient, findContact, listContacts, storedClientOfContact } from "../../services";
+import {
+  clientWithoutRate,
+  findClient,
+  findContact,
+  isId,
+  listContacts,
+  storedClientOfContact,
+} from "../../services";
 
 /**
  * The links of the page of one contact, which the app's page passes to the
@@ -53,7 +60,14 @@ export interface ContactData {
  * @server
  */
 export default function load(req: Request, res: Response, options: PageOptions = {}): ContactData {
-  const id = String(req.params?.id ?? "");
+  const id: unknown = req.params?.id;
+
+  // A value that is not the text of an id names no contact, and the hook
+  // is not asked about it.
+  if (!isId(id)) {
+    throw new NotFoundError("No contact has that id.");
+  }
+
   const stored = storedClientOfContact(id);
 
   // The hook is asked about the stored contact's client, and about no

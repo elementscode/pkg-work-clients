@@ -29,13 +29,34 @@ import {
   totalAmounts,
 } from "./models";
 
-/* The shape of a row id. Any other text names no row, and is refused here
-   so it never reaches the database as a malformed id. */
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/* The shape of a row id, as the database writes one: lower case, with
+   nothing around it. Any other value names no row, and is refused here so
+   it never reaches the database as a malformed id. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Whether a text has the shape of a row id. */
+/** Whether a value is the text of a row id. */
 export function isId(value: unknown): value is string {
   return typeof value === "string" && ID.test(value);
+}
+
+/*
+ * The id a caller sent to a function a browser reaches. A value that is not
+ * the text of a row id throws the NotFoundError with the sentence, before
+ * the authorize hook is asked. The value is not converted: an array, a
+ * number, an object and a text with spaces or capitals are refused, so the
+ * id the hook is asked about and the id written are this one value.
+ */
+function sentId(value: unknown, sentence: string): string {
+  if (!isId(value)) {
+    throw new NotFoundError(sentence);
+  }
+
+  return value;
+}
+
+/* Whether a caller left an id out: nothing, null or empty text. */
+function leftOut(value: unknown): value is undefined | null | "" {
+  return value === undefined || value === null || value === "";
 }
 
 /** The ids of a list that have the shape of a row id, each once. */
@@ -529,31 +550,33 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
  * @rpc
  */
 export function saveClient(input: NewClient): Client {
-  const stored = storedClient(input?.id);
+  // The id and the owner are read once, here, and a value that is not an
+  // id is refused before the hook is asked. Every line below uses these
+  // two values and never the ones the browser sent.
+  const id = leftOut(input?.id) ? undefined : sentId(input?.id, "No client has that id.");
+  const owner = sentOwner(input?.ownerUserId);
+  const sent: NewClient = { ...input, id, ownerUserId: owner };
+  const stored = id === undefined ? null : storedClient(id);
 
   // A change is asked about the stored client. A new client is asked about
   // as it would be stored, so the hook sees the owner the person gives it.
   // An id no client has is asked about with no client.
-  const about = stored ?? (input?.id ? null : proposedClient(input));
+  const about = stored ?? (id === undefined ? proposedClient(sent) : null);
 
   authorize(WorkClientsAction.Manage, about);
 
-  const owner = input?.ownerUserId;
-
   // A change that gives the client to another owner is asked about a
   // second time, as the client with the owner it would have.
-  if (stored !== null && owner !== undefined && (owner || null) !== stored.ownerUserId) {
-    authorize(WorkClientsAction.Manage, { ...stored, ownerUserId: owner || null });
+  if (stored !== null && owner !== undefined && owner !== stored.ownerUserId) {
+    authorize(WorkClientsAction.Manage, { ...stored, ownerUserId: owner });
   }
-
-  // Only the fields named here are taken from the browser. The user a
-  // client signs in as is not one of them: linkUser() sets it on the server.
-  const sent = input ?? ({} as NewClient);
 
   // A person who may not see rates does not set the rate or the terms: the
   // client keeps what it has, and a new client gets a rate of 0 and 30 days.
   const billing = allowed(WorkClientsAction.ReadAmounts, about);
 
+  // Only the fields named here are taken from the browser. The user a
+  // client signs in as is not one of them: linkUser() sets it on the server.
   const saved = storeClient({
     id: sent.id,
     name: sent.name,
@@ -572,6 +595,27 @@ export function saveClient(input: NewClient): Client {
   });
 
   return billing ? saved : clientWithoutRate(saved);
+}
+
+/* The owner saveClient was sent: undefined when it is left out, so the
+   client keeps its owner, null for nobody, or a user's id. Any other value
+   throws the ValidationError of the field before the hook is asked. */
+function sentOwner(value: unknown): string | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (leftOut(value)) {
+    return null;
+  }
+
+  validate({ ownerUserId: value }, (sent, errors) => {
+    if (!isId(sent.ownerUserId)) {
+      errors.add("ownerUserId", "ownerUserId must be the user's id, a UUID.");
+    }
+  });
+
+  return value as string;
 }
 
 /* The client an input with no id would add, for the authorize hook: the
@@ -676,9 +720,11 @@ export function setStatus(id: string, status: ClientStatus): Client {
  * @rpc
  */
 export function archiveClient(id: string): Client {
-  authorize(WorkClientsAction.Manage, storedClient(id));
+  const clientId = sentId(id, "No client has that id.");
 
-  return clientReply(setStatus(id, ClientStatus.Archived));
+  authorize(WorkClientsAction.Manage, storedClient(clientId));
+
+  return clientReply(setStatus(clientId, ClientStatus.Archived));
 }
 
 /**
@@ -688,9 +734,11 @@ export function archiveClient(id: string): Client {
  * @rpc
  */
 export function restoreClient(id: string): Client {
-  authorize(WorkClientsAction.Manage, storedClient(id));
+  const clientId = sentId(id, "No client has that id.");
 
-  return clientReply(setStatus(id, ClientStatus.Active));
+  authorize(WorkClientsAction.Manage, storedClient(clientId));
+
+  return clientReply(setStatus(clientId, ClientStatus.Active));
 }
 
 /* Writes a lifecycle to a client that has another one. Returns the client,
@@ -724,13 +772,15 @@ function writeLifecycle(id: string, lifecycle: ClientLifecycle): Client {
  * @rpc
  */
 export function setLifecycle(id: string, lifecycle: ClientLifecycle): Client {
-  authorize(WorkClientsAction.Manage, storedClient(id));
+  const clientId = sentId(id, "No client has that id.");
+
+  authorize(WorkClientsAction.Manage, storedClient(clientId));
 
   if (parseLifecycle(lifecycle) === null) {
     throw new NotFoundError("No lifecycle has that name.");
   }
 
-  return clientReply(writeLifecycle(id, lifecycle));
+  return clientReply(writeLifecycle(clientId, lifecycle));
 }
 
 /**
@@ -753,31 +803,29 @@ export function markCustomer(id: string): Client {
  * @rpc
  */
 export function setOwner(id: string, ownerUserId: string | null): Client {
-  const stored = storedClient(id);
+  // Both ids are read once, here, and a value that is not an id is refused
+  // before the hook is asked.
+  const clientId = sentId(id, "No client has that id.");
+  const owner = leftOut(ownerUserId) ? null : sentId(ownerUserId, "No user has that id.");
+  const stored = storedClient(clientId);
 
   authorize(WorkClientsAction.Manage, stored);
-
-  const owner = ownerUserId || null;
-
-  if (owner !== null && !isId(owner)) {
-    throw new NotFoundError("No user has that id.");
-  }
 
   // The hook is asked a second time about the client with its new owner.
   if (stored !== null && owner !== stored.ownerUserId) {
     authorize(WorkClientsAction.Manage, { ...stored, ownerUserId: owner });
   }
 
-  findClient(id);
+  findClient(clientId);
 
   const saved = db.tx(() => {
     db.query`
       update workClients.clients
       set ownerUserId = ${owner}::uuid
-      where id = ${id}
+      where id = ${clientId}
     `;
 
-    return reportSaved(findClient(id));
+    return reportSaved(findClient(clientId));
   });
 
   return clientReply(saved);
@@ -943,7 +991,7 @@ export function contactSearchOf(request: ListRequest): ContactSearch {
 function cleanContact(input: NewContact): NewContact {
   return {
     id: input.id || undefined,
-    clientId: String(input.clientId ?? ""),
+    clientId: input.clientId,
     name: String(input.name ?? "").trim(),
     title: textOrNull(input.title),
     email: textOrNull(input.email),
@@ -1054,13 +1102,19 @@ export function storeContact(input: NewContact, at: Date | null = null): Contact
  * @rpc
  */
 export function saveContact(input: NewContact): Contact {
+  // The two ids are read once, here, and a value that is not an id is
+  // refused before the hook is asked. The contact is stored with these two
+  // values and never with the ones the browser sent.
+  const id = leftOut(input?.id) ? undefined : sentId(input?.id, "No contact has that id.");
+  const clientId = sentId(input?.clientId, "No client has that id.");
+
   // A change is about the client the stored contact belongs to, and a new
   // contact about the stored client it is added to.
-  const stored = input?.id ? storedClientOfContact(input.id) : storedClient(input?.clientId);
+  const stored = id === undefined ? storedClient(clientId) : storedClientOfContact(id);
 
   authorize(WorkClientsAction.Manage, stored);
 
-  return storeContact(input);
+  return storeContact({ ...input, id, clientId });
 }
 
 /**
@@ -1069,15 +1123,13 @@ export function saveContact(input: NewContact): Contact {
  * @rpc
  */
 export function deleteContact(id: string): void {
-  authorize(WorkClientsAction.Manage, storedClientOfContact(id));
+  const contactId = sentId(id, "No contact has that id.");
 
-  if (!isId(id)) {
-    throw new NotFoundError("No contact has that id.");
-  }
+  authorize(WorkClientsAction.Manage, storedClientOfContact(contactId));
 
   const deleted = db.query<{ id: string }>`
     delete from workClients.contacts
-    where id = ${id}
+    where id = ${contactId}
     returning id
   `.first();
 

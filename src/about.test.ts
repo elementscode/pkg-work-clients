@@ -1,4 +1,15 @@
-import { ForbiddenError, NotFoundError, Request, Response, test, assert, equal, throws, db } from "@elements/app";
+import {
+  ForbiddenError,
+  NotFoundError,
+  Request,
+  Response,
+  ValidationError,
+  test,
+  assert,
+  equal,
+  throws,
+  db,
+} from "@elements/app";
 import { configure } from "./configure";
 import { exportClients } from "./export";
 import { ClientFormState, blankClientForm, toNewClient } from "./forms";
@@ -290,12 +301,14 @@ test("about", () => {
       "owned by another person": () => saveClient({ name: "About Given Co", ownerUserId: BEN }),
       "owned by nobody": () => saveClient({ name: "About Nobody Co" }),
       "with a null owner": () => saveClient({ name: "About Null Co", ownerUserId: null }),
-      "with an owner that is no id": () => saveClient({ name: "About Odd Co", ownerUserId: "ada" }),
     };
 
     for (const [name, call] of Object.entries(refused)) {
       assert(throws(call) instanceof ForbiddenError, `a new client ${name} was not refused`);
     }
+
+    // An owner that is no id is refused as the field's own error.
+    assert(throws(() => saveClient({ name: "About Odd Co", ownerUserId: "ada" })) instanceof ValidationError);
 
     equal(stored(), before, "no row was written");
 
