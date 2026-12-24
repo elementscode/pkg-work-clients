@@ -196,12 +196,12 @@ function openAdd(form: ClientFormState): void {
           </thead>
           <tbody>
             <tr e:for={row of rows(data)}>
-              <TableCell>
+              <TableCell wrap>
                 <a class="link-action" href={links.client(row.client.id)}>
                   {row.client.name}
                 </a>
               </TableCell>
-              <TableCell>{place(row.client)}</TableCell>
+              <TableCell wrap>{place(row.client)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{rate(data, row.client)}</TableCell>
               <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{unbilled(data, row.amounts)}</TableCell>
