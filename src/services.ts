@@ -22,6 +22,7 @@ import {
   NewContact,
   OWNER_ME,
   OWNER_NONE,
+  ProposedClient,
   WorkClientsAction,
   findAmounts,
   parseLifecycle,
@@ -530,7 +531,12 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
 export function saveClient(input: NewClient): Client {
   const stored = storedClient(input?.id);
 
-  authorize(WorkClientsAction.Manage, stored);
+  // A change is asked about the stored client. A new client is asked about
+  // as it would be stored, so the hook sees the owner the person gives it.
+  // An id no client has is asked about with no client.
+  const about = stored ?? (input?.id ? null : proposedClient(input));
+
+  authorize(WorkClientsAction.Manage, about);
 
   const owner = input?.ownerUserId;
 
@@ -546,7 +552,7 @@ export function saveClient(input: NewClient): Client {
 
   // A person who may not see rates does not set the rate or the terms: the
   // client keeps what it has, and a new client gets a rate of 0 and 30 days.
-  const billing = allowed(WorkClientsAction.ReadAmounts, stored);
+  const billing = allowed(WorkClientsAction.ReadAmounts, about);
 
   const saved = storeClient({
     id: sent.id,
@@ -566,6 +572,38 @@ export function saveClient(input: NewClient): Client {
   });
 
   return billing ? saved : clientWithoutRate(saved);
+}
+
+/* The client an input with no id would add, for the authorize hook: the
+   values storeClient() would write, with no id and no dates. An owner that
+   is not an id is nobody and a lifecycle that is not one is the customer
+   lifecycle of a new client: the checks of storeClient() refuse both after
+   the hook has answered. */
+function proposedClient(input: NewClient): ProposedClient {
+  const client = cleanClient(input ?? ({} as NewClient));
+  const rate = client.defaultRateCents;
+  const days = client.paymentTermsDays;
+
+  return {
+    id: null,
+    createdAt: null,
+    updatedAt: null,
+    name: client.name,
+    billingEmail: client.billingEmail ?? null,
+    addressLine1: client.addressLine1 ?? null,
+    addressLine2: client.addressLine2 ?? null,
+    city: client.city ?? null,
+    region: client.region ?? null,
+    postalCode: client.postalCode ?? null,
+    country: client.country ?? null,
+    defaultRateCents: typeof rate === "number" ? rate : 0,
+    paymentTermsDays: typeof days === "number" ? days : 30,
+    status: ClientStatus.Active,
+    userId: null,
+    lifecycle: parseLifecycle(client.lifecycle) ?? ClientLifecycle.Customer,
+    ownerUserId: isId(client.ownerUserId) ? client.ownerUserId : null,
+    note: client.note ?? null,
+  };
 }
 
 /* A client as an @rpc function returns it to the browser: with its rate

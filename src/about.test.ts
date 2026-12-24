@@ -266,19 +266,59 @@ test("about", () => {
     ]);
   });
 
-  test("a request about no stored client is given null: a new client, a list, an export, an import and a lead", () => {
+  test("a person allowed only their own clients adds a client they own, and none for another owner or for nobody", () => {
+    ground();
+
+    const before = stored();
+
+    ownClientsOnly(ADA);
+
+    const refused: Record<string, () => unknown> = {
+      "owned by another person": () => saveClient({ name: "About Given Co", ownerUserId: BEN }),
+      "owned by nobody": () => saveClient({ name: "About Nobody Co" }),
+      "with a null owner": () => saveClient({ name: "About Null Co", ownerUserId: null }),
+      "with an owner that is no id": () => saveClient({ name: "About Odd Co", ownerUserId: "ada" }),
+    };
+
+    for (const [name, call] of Object.entries(refused)) {
+      assert(throws(call) instanceof ForbiddenError, `a new client ${name} was not refused`);
+    }
+
+    equal(stored(), before, "no row was written");
+
+    const added = saveClient({ name: "About Own Co", lifecycle: ClientLifecycle.Lead, ownerUserId: ADA });
+
+    equal([added.ownerUserId, added.lifecycle], [ADA, ClientLifecycle.Lead]);
+    equal(stored().length, before.length + 1);
+
+    // What the hook is given for a new client is the client as it would be
+    // stored, with no id.
+    const asked: [WorkClientsAction, WorkClientsRequest][] = [];
+
+    recording(asked);
+    saveClient({ name: "  About Asked Co ", lifecycle: ClientLifecycle.Prospect, ownerUserId: BEN });
+    saveClient({ name: "About Plain Co" });
+
+    const given = asked.filter(([action]) => action === WorkClientsAction.Manage).map(([, about]) => about.client);
+
+    equal(given.map((client) => [client?.id, client?.name, client?.lifecycle, client?.ownerUserId, client?.status]), [
+      [null, "About Asked Co", ClientLifecycle.Prospect, BEN, "active"],
+      [null, "About Plain Co", ClientLifecycle.Customer, null, "active"],
+    ]);
+  });
+
+  test("a request about no client is given null: a list, an export, an import and a lead", () => {
     const asked: [WorkClientsAction, WorkClientsRequest][] = [];
 
     recording(asked);
 
-    saveClient({ name: "About New Co", ownerUserId: BEN });
     clientsLoad(request(), RESPONSE);
     contactsLoad(request(), RESPONSE);
     exportClients({});
     importLoad(request(), RESPONSE);
     createLead({ name: "About Lead", email: "about.lead@about.example" });
 
-    assert(asked.length > 6, "each function asked the hook");
+    assert(asked.length > 4, "each function asked the hook");
 
     for (const [action, about] of asked) {
       equal(about.client, null, `${WorkClientsAction[action]} was given a client`);

@@ -5,6 +5,7 @@ import {
   ClientSection,
   Lead,
   Owner,
+  ProposedClient,
   WorkClientsAction,
   WorkClientsRequest,
 } from "./models";
@@ -40,9 +41,12 @@ export interface WorkClientsHooks {
    * current user, from the currentUserId hook. `about.client` is the stored
    * client, read by its id, for a request about one client or one of its
    * contacts, so `about.client.ownerUserId === about.userId` is "their own
-   * client". It is never built from the values the browser sent. It is
-   * null for a request about no stored client: a new client, a list, an
-   * export, an import and createLead.
+   * client". For a stored client it is never built from the values the
+   * browser sent. For a client saveClient is about to add it is that
+   * client as it would be stored, with the owner and the lifecycle the
+   * person gave it and a null `id`, so the hook decides who may add a
+   * client for which owner. It is null for a request about no client: a
+   * list, an export, an import and createLead.
    */
   authorize?: (action: WorkClientsAction, about: WorkClientsRequest) => boolean | Promise<boolean>;
 
@@ -141,18 +145,18 @@ function redirected(name: string): Error {
  * ForbiddenError, and nobody signed in is an AuthError for every action
  * but CreateLead. The hook's promise is waited for, and an error the hook
  * throws is thrown on unchanged. `client` is the stored client the request
- * reads or changes, which the caller read by its id, or null for a request
- * about no stored client. The hook is given it with the current user's id.
+ * reads or changes, which the caller read by its id, the client a person is
+ * about to add, or null for a request about no client. The hook is given it with the current user's id.
  *
  * @server
  * @redirect to=authorizeAsync
  */
-export function authorize(action: WorkClientsAction, client: Client | null = null): void {
+export function authorize(action: WorkClientsAction, client: Client | ProposedClient | null = null): void {
   throw redirected("authorize");
 }
 
 /** @server */
-export async function authorizeAsync(action: WorkClientsAction, client: Client | null = null): Promise<void> {
+export async function authorizeAsync(action: WorkClientsAction, client: Client | ProposedClient | null = null): Promise<void> {
   if (!hooks.authorize) {
     throw new ForbiddenError(
       "@elements/work-clients: pass an authorize function to workClients.configure() to allow access.",
@@ -185,7 +189,7 @@ export async function authorizeAsync(action: WorkClientsAction, client: Client |
  *
  * @server
  */
-export function allowed(action: WorkClientsAction, client: Client | null = null): boolean {
+export function allowed(action: WorkClientsAction, client: Client | ProposedClient | null = null): boolean {
   try {
     authorize(action, client);
 

@@ -159,12 +159,26 @@ export const COMPANY_WORDS: Words = {
  * What a request is about, for the app's authorize hook. userId is the
  * current user's id from the currentUserId hook, or null. client is the
  * stored client, read by its id, for a request that reads or changes one
- * client or one of its contacts. It is null for a request about no stored
- * client: a new client, a list, an export, an import and createLead.
+ * client or one of its contacts. For a client saveClient is about to add it
+ * is that client as it would be stored, with a null id. It is null for a
+ * request about no client: a list, an export, an import and createLead.
  */
 export interface WorkClientsRequest {
   userId: string | null;
-  client: Client | null;
+  client: Client | ProposedClient | null;
+}
+
+/**
+ * A client a person is about to add, for the app's authorize hook: the
+ * values the client would be stored with, in the shape of a stored client,
+ * so a hook reads its ownerUserId and its lifecycle as it reads a stored
+ * client's. Its id, createdAt and updatedAt are null, by which a hook tells
+ * a new client from a stored one.
+ */
+export interface ProposedClient extends Omit<Client, "id" | "createdAt" | "updatedAt"> {
+  id: null;
+  createdAt: null;
+  updatedAt: null;
 }
 
 /** What an app's page decides about a page of the package. */
