@@ -108,7 +108,14 @@ test("two people on one client", () => {
   });
 
   test("a public form sent several times at once with one email adds one client and one contact", async () => {
-    configure({}, { authorize: () => true });
+    const told: Lead[] = [];
+
+    configure({}, {
+      authorize: () => true,
+      onLead: (lead) => {
+        told.push(lead);
+      },
+    });
 
     try {
       const company = unique("Race Lead Co");
@@ -116,35 +123,44 @@ test("two people on one client", () => {
 
       const outcomes = await Promise.all(
         [0, 1, 2, 3].map((at) => {
-          return attempt<Lead>(() => createLead({ company, name: "Ana Ruiz", email: at % 2 === 0 ? email : email.toUpperCase() }));
+          return attempt<void>(() => createLead({ company, name: "Ana Ruiz", email: at % 2 === 0 ? email : email.toUpperCase() }));
         }),
       );
 
       equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
-      equal(outcomes.filter((outcome) => outcome.value?.created).length, 1, "one call adds the lead");
-      equal(new Set(outcomes.map((outcome) => outcome.value?.contact.id)).size, 1, "every call returns the one contact");
-      equal(listContacts(outcomes[0].value?.client.id ?? "").length, 1);
+      equal(told.length, 4);
+      equal(told.filter((lead) => lead.created).length, 1, "one call adds the lead");
+      equal(new Set(told.map((lead) => lead.contact.id)).size, 1, "every call finds the one contact");
+      equal(listContacts(told[0].client.id).length, 1);
     } finally {
       cleanUp("Race Lead Co");
     }
   });
 
   test("two leads at once from one new company, with two emails, join one client", async () => {
-    configure({}, { authorize: () => true });
+    const told: Lead[] = [];
+
+    configure({}, {
+      authorize: () => true,
+      onLead: (lead) => {
+        told.push(lead);
+      },
+    });
 
     try {
       const company = unique("Race Lead Co");
       const tag = crypto.randomUUID().slice(0, 8);
 
       const outcomes = await Promise.all([
-        attempt<Lead>(() => createLead({ company, name: "Ana Ruiz", email: `ana.${tag}@race-lead.example` })),
-        attempt<Lead>(() => createLead({ company, name: "Ben Okafor", email: `ben.${tag}@race-lead.example` })),
+        attempt<void>(() => createLead({ company, name: "Ana Ruiz", email: `ana.${tag}@race-lead.example` })),
+        attempt<void>(() => createLead({ company, name: "Ben Okafor", email: `ben.${tag}@race-lead.example` })),
       ]);
 
       equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
-      equal(outcomes[0].value?.client.id, outcomes[1].value?.client.id, "both people are at the one client");
+      equal(told.length, 2);
+      equal(told[0].client.id, told[1].client.id, "both people are at the one client");
 
-      const contacts = listContacts(outcomes[0].value?.client.id ?? "");
+      const contacts = listContacts(told[0].client.id);
 
       equal(contacts.map((contact) => contact.name).sort(), ["Ana Ruiz", "Ben Okafor"]);
       equal(contacts.filter((contact) => contact.isPrimary).length, 1, "one of them is the primary contact");

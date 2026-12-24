@@ -83,7 +83,9 @@ export interface WorkClientsHooks {
 
   /**
    * createLead() was called. `lead.created` is false when the person's
-   * email was already a contact's. It is called inside createLead's
+   * email was already a contact's of an active lead. `lead.match` is a
+   * client of the business the lead may belong to, which the lead did not
+   * join. It is called inside createLead's
    * `db.tx()`, so an app can write the note to its own timeline or send
    * someone an email, and a throw undoes the lead.
    */

@@ -347,15 +347,29 @@ export interface NewLead {
 }
 
 /**
- * What createLead() returns and the onLead hook is given: the client and
- * the contact of the lead. created is false when a contact already had the
- * email, and the client and the contact are then the ones it found.
+ * A stored client that may be the company of a lead, and which a visitor's
+ * lead did not join because the client is not an active lead: the client
+ * with the lead's company name, or the client of a contact with the lead's
+ * email, and then that contact too.
+ */
+export interface LeadMatch {
+  client: Client;
+  contact: Contact | null;
+}
+
+/**
+ * What the onLead hook is given: the client and the contact of the lead.
+ * created is false when a contact of an active lead already had the email,
+ * and the client and the contact are then the ones createLead() found.
+ * match is a client of the business the lead may belong to, or null: the
+ * lead is a client of its own, and nothing was written to the match.
  */
 export interface Lead {
   client: Client;
   contact: Contact;
   created: boolean;
   note: string | null;
+  match: LeadMatch | null;
 }
 
 /**
