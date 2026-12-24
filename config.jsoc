@@ -1,6 +1,6 @@
 {
   name: "@elements/work-clients",
-  description: "The clients of a service business, or the companies and people a sales team sells to: each one's contacts, owner, lifecycle from lead to customer, billing address and hourly rate, with pages for the lists, an import from a CSV file and an export.",
+  description: "Clients and contacts for a service business or a sales team. It tracks each client's contacts, owner and stage from lead to customer, with CSV import and export.",
   keywords: ["crm", "customer relationship management", "companies", "people", "contacts", "leads", "directory", "csv import"],
   version: "0.1.0",
 
