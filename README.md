@@ -187,13 +187,27 @@ Each hook may return a promise, and the package awaits it.
 
 | Hook | Type | Meaning |
 |---|---|---|
-| `authorize` | `(action: WorkClientsAction) => boolean \| Promise<boolean>` | Called first in each page's `load` and each `@rpc` function. Only `true` allows the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. |
+| `authorize` | `(action: WorkClientsAction, about: WorkClientsRequest) => boolean \| Promise<boolean>` | Called first in each page's `load` and each `@rpc` function. Only `true` allows the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. `about` is `{ userId, client }`: the current user's id from `currentUserId`, and the stored client, read by its id, for a request about one client or one of its contacts. `client` is `null` for a new client, a list, an export, an import and `createLead`. |
 | `amounts` | `(clientId?: string) => ClientAmounts[] \| Promise<ClientAmounts[]>` | Returns `{ clientId, owedCents, unbilledCents }` for each client, or for the one client with a `clientId`. A client with no row shows a dash and is left out of the totals. |
 | `sections` | `(client: Client) => ClientSection[] \| Promise<ClientSection[]>` | The cards the client page shows after the contacts. |
 | `users` | `() => { id: string; name: string }[]` | The app's users who can own a client. With it the pages show an owner column, an owner filter and an owner select. |
 | `currentUserId` | `() => string \| null` | The current user, who "Mine" in the owner filter lists. |
 | `onSaved` | `(client: Client) => unknown` | Called after a client is added or changed, by any function, inside the same `db.tx()`. A throw undoes the write. |
 | `onLead` | `(lead: Lead) => unknown` | Called by `createLead`, inside its `db.tx()`. An app writes the note to its own timeline or sends an email. |
+
+This `authorize` lets a person change only the clients they own. `setOwner`,
+and a `saveClient` that changes the owner, ask it twice: about the stored
+client, then about the client with its new owner.
+
+```ts setup/packages.ts
+authorize: (action, about) => {
+  if (action !== WorkClientsAction.Manage) {
+    return true;
+  }
+
+  return about.client !== null && about.client.ownerUserId === about.userId;
+},
+```
 
 A `ClientSection` is `{ title, href?, hrefLabel?, columns, rows, empty }`. A
 column is `{ label, align? }` and a row is `{ href?, cells }`. With
@@ -229,6 +243,10 @@ type, and `/template` exports the tag. The data type is the tag and `Data`.
 
 A link that is `null` is a page the app does not have, and the button or the
 link to that page is left out.
+
+The `load` of `clients` and `contacts` also takes `{ defaultOwner }`: a user's
+id, `"me"` or `"none"`. The owner filter starts on that owner when the address
+names no owner, and the person can still choose any owner.
 
 The client page and the contact page draw an app's own content in two named
 slots, `activity` and `tasks`, in two columns of one height where the page is
