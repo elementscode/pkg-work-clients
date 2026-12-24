@@ -8,6 +8,8 @@ hourly rate, payment terms, a note and contacts. The package adds five pages:
 the clients, one client, every contact, one contact, and an import from a CSV
 file. Money is an integer number of cents.
 
+Its page: https://elements.dev/packages/@elements/work-clients
+
 ## Integration
 
 ### Install
