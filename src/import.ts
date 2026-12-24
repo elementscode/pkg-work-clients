@@ -622,7 +622,7 @@ function insertClients(clients: PlannedClient[]): Map<string, string> {
       e->>6,
       e->>7,
       0,
-      (e->>8)::workClients.clientLifecycle,
+      e->>8,
       e->>9
     from json_array_elements(${JSON.stringify(rows)}::json) e
     returning

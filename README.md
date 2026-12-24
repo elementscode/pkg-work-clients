@@ -276,12 +276,12 @@ Schema `workClients`. Every table has `id`, `createdAt` and `updatedAt`.
 | `clients` | `name` (not empty, unique without regard to case), `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country`, `note` (each text or null, never `''`), `defaultRateCents` (`bigint`, 0 or more, the hourly rate), `paymentTermsDays` (`integer`, 0 to 365, default 30), `status` (default `active`), `lifecycle` (default `customer`), `userId` (`uuid` or null, unique where it is not null, no foreign key), `ownerUserId` (`uuid` or null, no foreign key). |
 | `contacts` | `clientId` (a foreign key to `clients`, deleted with the client), `name` (not empty), `title`, `email`, `phone` (each text or null, never `''`), `isPrimary` (default false). A client has one primary contact at most. |
 
-## Enums
+## Values
 
-| Postgres type | TypeScript enum | Values |
+| Column | TypeScript enum | Values |
 |---|---|---|
-| `workClients.clientStatus` | `ClientStatus` | `active`, `archived` |
-| `workClients.clientLifecycle` | `ClientLifecycle` | `lead`, `prospect`, `customer`, `former` |
+| `clients.status` | `ClientStatus` | `active`, `archived` |
+| `clients.lifecycle` | `ClientLifecycle` | `lead`, `prospect`, `customer`, `former` |
 
 ## Tests
 

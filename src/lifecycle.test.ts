@@ -72,7 +72,7 @@ test("lifecycle", () => {
     }
   });
 
-  test("the database refuses a lifecycle outside the enum and an empty note", () => {
+  test("the database refuses a lifecycle outside the list and an empty note", () => {
     allow();
 
     const client = saveClient({ name: "Lifecycle Probe Co" });

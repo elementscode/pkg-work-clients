@@ -105,7 +105,7 @@ export function searchClients(text: string, limit?: number): ClientSummary[] {
     select ${summaryColumns()}
     from workClients.clients c
     where
-      c.status = ${ClientStatus.Active}::workClients.clientStatus
+      c.status = ${ClientStatus.Active}
       and position(lower(${query}) in lower(c.name)) > 0
     order by
       position(lower(${query}) in lower(c.name)) <> 1,
@@ -140,7 +140,7 @@ export function searchContacts(text: string, options: ContactSearchOptions = {})
     from workClients.contacts p
     join workClients.clients c on c.id = p.clientId
     where
-      c.status = ${ClientStatus.Active}::workClients.clientStatus
+      c.status = ${ClientStatus.Active}
       and position(lower(${query}) in lower(p.name || ' ' || coalesce(p.email, ''))) > 0
       and (
         ${clientId}::uuid is null

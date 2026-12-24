@@ -157,7 +157,7 @@ function refusesOnly(refused: GuardAction): void {
    each contact. A refused call leaves it as it was. */
 function stored(): string {
   const clients = db.query<{ line: string }>`
-    select name || ' ' || status::text as line
+    select name || ' ' || status as line
     from workClients.clients
     order by name
   `.all();

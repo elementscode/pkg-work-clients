@@ -68,8 +68,8 @@ export function exportClients(request: ListRequest): string {
       coalesce(string_agg(
         array_to_string(array[
           ${csvText(sql`c.name`)},
-          ${csvText(sql`initcap(c.lifecycle::text)`)},
-          ${csvText(sql`case when c.status = ${ClientStatus.Archived}::workClients.clientStatus then 'Yes' end`)},
+          ${csvText(sql`initcap(c.lifecycle)`)},
+          ${csvText(sql`case when c.status = ${ClientStatus.Archived} then 'Yes' end`)},
           ${csvText(sql`o.value`)},
           ${csvText(sql`c.billingEmail`)},
           ${csvText(sql`c.addressLine1`)},
@@ -122,7 +122,7 @@ export function exportContacts(request: ListRequest): string {
           ${csvText(sql`p.phone`)},
           ${csvText(sql`case when p.isPrimary then 'Yes' end`)},
           ${csvText(sql`c.name`)},
-          ${csvText(sql`initcap(c.lifecycle::text)`)},
+          ${csvText(sql`initcap(c.lifecycle)`)},
           ${csvText(sql`o.value`)},
           to_char(p.createdAt, 'YYYY-MM-DD')
         ], ','),

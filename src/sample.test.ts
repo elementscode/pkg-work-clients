@@ -18,7 +18,7 @@ interface Line {
 function rows(): string[] {
   const clients = db.query<Line>`
     select
-      name || ' | ' || lifecycle::text || ' | ' || status::text || ' | ' || coalesce(ownerUserId::text, '') || ' | ' ||
+      name || ' | ' || lifecycle || ' | ' || status || ' | ' || coalesce(ownerUserId::text, '') || ' | ' ||
       coalesce(city, '') || ' | ' || defaultRateCents::text || ' | ' || coalesce(note, '') || ' | ' ||
       createdAt::text as line
     from workClients.clients
@@ -77,7 +77,7 @@ test("sample", () => {
 
     const byLifecycle = db.query<Count>`
       select
-        lifecycle::text as key,
+        lifecycle as key,
         count(*)::int as count
       from workClients.clients
       group by lifecycle
@@ -102,7 +102,7 @@ test("sample", () => {
       emails: number;
     }>`
       select
-        (select count(*)::int from workClients.clients where status = ${ClientStatus.Archived}::workClients.clientStatus) as archived,
+        (select count(*)::int from workClients.clients where status = ${ClientStatus.Archived}) as archived,
         (select count(*)::int from workClients.clients where ownerUserId is not null) as owned,
         (
           select count(*)::int

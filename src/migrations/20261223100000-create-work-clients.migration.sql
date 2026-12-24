@@ -11,27 +11,6 @@
 
 create schema if not exists workClients;
 
--- active is a client the business works for now. archived is a client kept
--- for its history and left out of the lists a person picks a client from.
-do $$
-begin
-  create type workClients.clientStatus as enum ('active', 'archived');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- Where a client is in its life with the business. lead is a company that
--- asked or was found, prospect is one the business is selling to, customer
--- is one that buys, and former is one that stopped.
-do $$
-begin
-  create type workClients.clientLifecycle as enum ('lead', 'prospect', 'customer', 'former');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function workClients.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -66,16 +45,27 @@ create table if not exists workClients.clients (
 
   -- The days the client has to pay an invoice, as in "Net 30".
   paymentTermsDays integer not null default 30,
-  status workClients.clientStatus not null default 'active',
+
+  -- active is a client the business works for now. archived is a client
+  -- kept for its history and left out of the lists a person picks a client
+  -- from. The list is the values of ClientStatus in src/models.ts.
+  status text not null default 'active' constraint clientsStatusCheck check (
+    status in ('active', 'archived')
+  ),
 
   -- An identity.users.id of a client who can sign in. It is another
   -- package's row, so it has no foreign key. Null for a client with no
   -- sign-in.
   userId uuid,
 
-  -- A client the business added by hand is one it works for, so the default
-  -- is customer.
-  lifecycle workClients.clientLifecycle not null default 'customer',
+  -- Where a client is in its life with the business. lead is a company that
+  -- asked or was found, prospect is one the business is selling to, customer
+  -- is one that buys, and former is one that stopped. A client the business
+  -- added by hand is one it works for, so the default is customer. The list
+  -- is the values of ClientLifecycle in src/models.ts.
+  lifecycle text not null default 'customer' constraint clientsLifecycleCheck check (
+    lifecycle in ('lead', 'prospect', 'customer', 'former')
+  ),
 
   -- An identity.users.id of the person at the business who looks after the
   -- client. It is another package's row, so it has no foreign key. Null for

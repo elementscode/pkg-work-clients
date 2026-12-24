@@ -30,9 +30,10 @@ export enum WorkClientsAction {
 }
 
 /**
- * Whether the business works for a client now. The values are the labels of
- * the Postgres type workClients.clientStatus. An archived client keeps its
- * rows and is left out of clientOptions().
+ * Whether the business works for a client now. The values are the ones the
+ * check constraint clientsStatusCheck allows in workClients.clients.status,
+ * and a test compares the two lists. An archived client keeps its rows and
+ * is left out of clientOptions().
  */
 export enum ClientStatus {
   Active = "active",
@@ -40,10 +41,11 @@ export enum ClientStatus {
 }
 
 /**
- * Where a client is in its life with the business. The values are the
- * labels of the Postgres type workClients.clientLifecycle. A lead asked or
- * was found, a prospect is being sold to, a customer buys, and a former
- * client stopped.
+ * Where a client is in its life with the business. The values are the ones
+ * the check constraint clientsLifecycleCheck allows in
+ * workClients.clients.lifecycle, and a test compares the two lists. A lead
+ * asked or was found, a prospect is being sold to, a customer buys, and a
+ * former client stopped.
  */
 export enum ClientLifecycle {
   Lead = "lead",

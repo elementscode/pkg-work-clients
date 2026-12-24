@@ -129,11 +129,11 @@ export function clientsMatching(filter: ClientSearch): Sql {
     where
       (
         ${status}::text is null
-        or c.status = ${status}::workClients.clientStatus
+        or c.status = ${status}
       )
       and (
         ${lifecycle}::text is null
-        or c.lifecycle = ${lifecycle}::workClients.clientLifecycle
+        or c.lifecycle = ${lifecycle}
       )
       and position(lower(${query}) in lower(c.name)) > 0
       and (
@@ -438,7 +438,7 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
           defaultRateCents = coalesce(${rate}::bigint, defaultRateCents),
           paymentTermsDays = coalesce(${terms}::int, paymentTermsDays),
           userId = case when ${keepsUser}::boolean then userId else ${userId}::uuid end,
-          lifecycle = coalesce(${lifecycle}::workClients.clientLifecycle, lifecycle),
+          lifecycle = coalesce(${lifecycle}::text, lifecycle),
           ownerUserId = case when ${keepsOwner}::boolean then ownerUserId else ${ownerUserId}::uuid end,
           note = case when ${keepsNote}::boolean then note else ${note}::text end
         where id = ${client.id}
@@ -482,7 +482,7 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
         coalesce(${rate}::bigint, 0),
         coalesce(${terms}::int, 30),
         ${userId}::uuid,
-        coalesce(${lifecycle}::workClients.clientLifecycle, 'customer'),
+        coalesce(${lifecycle}::text, 'customer'),
         ${ownerUserId}::uuid,
         ${note}::text
       )
@@ -524,7 +524,7 @@ export function setStatus(id: string, status: ClientStatus): Client {
   return db.tx(() => {
     db.query`
       update workClients.clients
-      set status = ${status}::workClients.clientStatus
+      set status = ${status}
       where id = ${id}
     `;
 
@@ -565,10 +565,10 @@ function writeLifecycle(id: string, lifecycle: ClientLifecycle): Client {
   return db.tx(() => {
     const changed = db.query<{ id: string }>`
       update workClients.clients
-      set lifecycle = ${lifecycle}::workClients.clientLifecycle
+      set lifecycle = ${lifecycle}
       where
         id = ${id}
-        and lifecycle <> ${lifecycle}::workClients.clientLifecycle
+        and lifecycle <> ${lifecycle}
       returning id
     `.first();
 
@@ -730,7 +730,7 @@ export function contactsMatching(filter: ContactSearch): Sql {
 
   return sql`
     where
-      c.status = ${ClientStatus.Active}::workClients.clientStatus
+      c.status = ${ClientStatus.Active}
       and position(
         lower(${query})
         in lower(p.name || ' ' || coalesce(p.title, '') || ' ' || coalesce(p.email, '') || ' ' || c.name)
@@ -959,7 +959,7 @@ export function clientOptions(): ClientOption[] {
       name,
       defaultRateCents::float8 as defaultRateCents
     from workClients.clients
-    where status = ${ClientStatus.Active}::workClients.clientStatus
+    where status = ${ClientStatus.Active}
     order by
       lower(name),
       id
