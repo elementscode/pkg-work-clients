@@ -111,23 +111,20 @@ companies: (query) => {
 
 ### Sample Data
 
-`sample()` fills a new app with 60 fictional companies and their people,
-added over the past twelve months. Call it once from a program:
+`elements run app/scripts/sample.ts` runs this file, and
+`workClients.sample()` writes 60 companies and their people in development
+only:
 
 ```ts app/scripts/sample.ts
 import "../../setup";
 import * as workClients from "@elements/work-clients";
 
-function main(): void {
+async function main(): Promise<void> {
   console.log(workClients.sample());
   process.exit(0);
 }
 
 main();
-```
-
-```bash Terminal
-elements run app/scripts/sample.ts
 ```
 
 ## Exports
