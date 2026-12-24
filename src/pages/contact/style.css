@@ -1,20 +1,26 @@
 @layer reset, tokens, base, components, templates, utilities, overrides;
 
 @layer templates {
-  /* A message kept on its own line, with its height held while it is empty. */
+  /* A message on its own line under the header. The line is drawn in the
+     space the page already leaves between the header and the first card,
+     so it adds no room while it is empty and a message of one line moves
+     nothing. */
   .work-clients-contact-error {
     min-block-size: 1lh;
     margin: 0;
+    margin-block-end: calc(-1lh - var(--space-2));
     color: var(--danger-ink);
     font-size: var(--text-sm);
   }
 
-  /* The two regions an app fills, side by side where both fit. */
+  /* The two regions an app fills, side by side where both fit. Each is as
+     tall as the taller of the two, so an app can make the content of the
+     shorter one sticky and it stays in view beside the longer one. */
   .work-clients-contact-regions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
     gap: var(--space-6);
-    align-items: start;
+    align-items: stretch;
   }
 
   .work-clients-contact-region {
