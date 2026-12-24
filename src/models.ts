@@ -450,6 +450,37 @@ export function termsLabel(days: number): string {
   return `Net ${days}`;
 }
 
+/** The payment terms a client is given when nobody names any. */
+export const USUAL_TERMS_DAYS = 30;
+
+/**
+ * A client's hourly rate as the pages show it: "$150.00/hr", or "" for a
+ * client with no rate, which is a rate of 0.
+ */
+export function shownRate(client: Client, currency: string = "USD"): string {
+  if (client.defaultRateCents === 0) {
+    return "";
+  }
+
+  return formatRate(client.defaultRateCents, currency);
+}
+
+/**
+ * A client's payment terms as the pages show them: "Net 30", or "" for a
+ * lead or a prospect that still has the usual terms. Such a company has
+ * never been sent an invoice and nobody chose its terms. Terms a person
+ * changed are shown for every client.
+ */
+export function shownTerms(client: Client): string {
+  const neverCustomer = client.lifecycle === ClientLifecycle.Lead || client.lifecycle === ClientLifecycle.Prospect;
+
+  if (neverCustomer && client.paymentTermsDays === USUAL_TERMS_DAYS) {
+    return "";
+  }
+
+  return termsLabel(client.paymentTermsDays);
+}
+
 /** The amounts of a client that has no invoice and no unbilled work. */
 export function noAmounts(clientId: string): ClientAmounts {
   return { clientId, owedCents: 0, unbilledCents: 0 };

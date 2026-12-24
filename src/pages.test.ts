@@ -15,6 +15,7 @@ import {
   Client as ClientRow,
   ClientAmounts,
   ClientFilter,
+  ClientLifecycle,
   ClientSection,
   ClientStatus,
   Contact,
@@ -25,6 +26,8 @@ import {
   clientsQuery,
   formatMoney,
   formatRate,
+  shownRate,
+  shownTerms,
   sortContacts,
   termsLabel,
   totalAmounts,
@@ -562,7 +565,7 @@ test("pages", () => {
     assert(page.includes("No address"), "the missing address is named");
     assert(page.includes("No contacts yet"), "the missing contacts are named");
     assert(page.includes("–"), "a dash stands for each amount");
-    assert(page.includes("$0.00/hr"), "a rate of zero is a rate");
+    assert(page.includes("No rate") && !page.includes("$0.00/hr"), "a rate of zero is no rate");
     equal(hrefs(page), ["/x-client-list"]);
   });
 
@@ -615,6 +618,20 @@ test("pages", () => {
     equal(termsLabel(30), "Net 30");
     equal(termsLabel(0), "Due on receipt");
     equal(clientsQuery(ClientFilter.Archived), "?status=archived");
+  });
+
+  test("a rate of 0 is not shown, and a lead or a prospect shows only terms a person changed", () => {
+    const lead = saveClient({ name: "Larch Lead Works", lifecycle: ClientLifecycle.Lead });
+    const prospect = saveClient({ name: "Larch Prospect Works", lifecycle: ClientLifecycle.Prospect, paymentTermsDays: 45 });
+    const customer = saveClient({ name: "Larch Customer Works", defaultRateCents: 15000 });
+    const former = saveClient({ name: "Larch Former Works", lifecycle: ClientLifecycle.Former });
+
+    equal(shownRate(lead), "");
+    equal(shownTerms(lead), "");
+    equal(shownTerms(prospect), "Net 45");
+    equal(shownRate(customer), "$150.00/hr");
+    equal(shownTerms(customer), "Net 30");
+    equal(shownTerms(former), "Net 30");
   });
 
   test("amountsOf and totalAmounts read a list of amounts", () => {

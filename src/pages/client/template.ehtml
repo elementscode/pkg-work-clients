@@ -35,10 +35,10 @@ import {
   addressLines,
   capitalized,
   formatMoney,
-  formatRate,
   lifecycleLabel,
   ownerName,
-  termsLabel,
+  shownRate,
+  shownTerms,
   withContact,
 } from "../../models";
 import { archiveClient, deleteContact, restoreClient, setLifecycle, setOwner } from "../../services";
@@ -439,12 +439,12 @@ function removeContact(state: ClientState): void {
       />
       <StatCard
         label="Hourly rate"
-        value={formatRate(state.client.defaultRateCents, data.currency)}
+        value={shownRate(state.client, data.currency) || "No rate"}
         note="The client's default rate"
       />
       <StatCard
         label="Payment terms"
-        value={termsLabel(state.client.paymentTermsDays)}
+        value={shownTerms(state.client) || "No terms"}
         note="Days to pay an invoice"
       />
     </div>

@@ -24,10 +24,10 @@ import {
   filterLabel,
   findAmounts,
   formatMoney,
-  formatRate,
   ownerName,
   parseLifecycle,
-  termsLabel,
+  shownRate,
+  shownTerms,
 } from "../../models";
 import { ownerFilterChoices } from "../../page-options";
 import { ClientBadge } from "../../templates/client-badge";
@@ -98,7 +98,7 @@ function owed(data: ClientsData, amounts: ClientAmounts | null): string {
 }
 
 function rate(data: ClientsData, client: Client): string {
-  return formatRate(client.defaultRateCents, data.currency);
+  return shownRate(client, data.currency);
 }
 
 function owner(data: ClientsData, client: Client): string {
@@ -307,7 +307,7 @@ function exportList(data: ClientsData, state: ClientsState): void {
               </TableCell>
               <TableCell wrap>{place(row.client)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{rate(data, row.client)}</TableCell>
-              <TableCell e:if={data.billing}>{termsLabel(row.client.paymentTermsDays)}</TableCell>
+              <TableCell e:if={data.billing}>{shownTerms(row.client)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{unbilled(data, row.amounts)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{owed(data, row.amounts)}</TableCell>
               <TableCell e:if={!data.billing} wrap>{primary(data, row.client)}</TableCell>

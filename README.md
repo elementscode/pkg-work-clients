@@ -172,10 +172,10 @@ that is not a lifecycle is left out and returned in `problems`.
 
 `@elements/work-clients/models` exports the types, the enums, `CLIENT_WORDS`,
 `COMPANY_WORDS` and functions that also run in the browser: `addressLines`,
-`cityAndRegion`, `formatMoney`, `formatRate`, `termsLabel`, `lifecycleLabel`,
-`ownerName`, `clientsQuery`, `contactsQuery`, `pageNumber`, `lastPage`,
-`findAmounts`, `amountsOf`, `totalAmounts`, `sortContacts`, `withContact`,
-`toCents` and `toDollars`.
+`cityAndRegion`, `formatMoney`, `formatRate`, `termsLabel`, `shownRate` and
+`shownTerms` (empty for no rate and for a lead's usual terms), `lifecycleLabel`,
+`ownerName`, `clientsQuery`, `contactsQuery`, `pageNumber`, `lastPage`, `findAmounts`,
+`amountsOf`, `totalAmounts`, `sortContacts`, `withContact`, `toCents` and `toDollars`.
 
 `@elements/work-clients/templates/client-facts` exports
 `<ClientFacts client={client} />`: the client's name, address lines and
@@ -233,8 +233,8 @@ A link that is `null` is a page the app does not have, and the button or the
 link to that page is left out.
 
 The client page and the contact page draw an app's own content in two named
-slots, `activity` and `tasks`, in two columns where the page is wide enough
-for both, and then the default slot:
+slots, `activity` and `tasks`, in two columns of one height where the page is
+wide enough, so the shorter one's content can be sticky, then the default slot:
 
 ```ehtml app/pages/client/template.ehtml
 <Client {data} links={{ clients: "/clients", contact: (id) => `/contacts/${id}` }}>
