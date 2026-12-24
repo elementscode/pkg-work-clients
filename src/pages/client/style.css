@@ -14,11 +14,12 @@
 
   /* The contacts table gives each column a set share of the width, so a
      row added or removed never changes a column. Below its least width the
-     table scrolls sideways in its frame. */
+     table scrolls sideways in its frame. At that width the email column
+     still holds an address of some thirty letters. */
   .work-clients-client-contacts table {
     table-layout: fixed;
     inline-size: 100%;
-    min-inline-size: 44rem;
+    min-inline-size: 59rem;
   }
 
   .work-clients-client-contacts th:nth-child(1) {
@@ -26,11 +27,11 @@
   }
 
   .work-clients-client-contacts th:nth-child(2) {
-    inline-size: 15%;
+    inline-size: 14%;
   }
 
   .work-clients-client-contacts th:nth-child(3) {
-    inline-size: 29%;
+    inline-size: 31%;
   }
 
   .work-clients-client-contacts th:nth-child(4) {
@@ -39,13 +40,23 @@
 
   /* Wide enough for Edit and Remove on one line. */
   .work-clients-client-contacts th:nth-child(5) {
-    inline-size: 19%;
+    inline-size: 18%;
   }
 
-  /* The table wraps, so a value longer than its column goes onto a second
-     line in its cell. */
-  .work-clients-client-contacts td {
-    overflow-wrap: anywhere;
+  /* The table wraps, so a name or a title longer than its column goes
+     onto a second line at a space. An email address has no space to wrap
+     at, so it stays on one line and one longer than its column is cut with
+     an ellipsis. The link is a block as wide as its text, so the cut is
+     drawn and the row keeps the height of one line. It is clipped sideways
+     only (clip, not hidden), so the line under a link is drawn in full
+     below the text. */
+  .work-clients-client-email {
+    display: block;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    overflow-x: clip;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* A message on its own line under the header. The line is drawn in the

@@ -7,43 +7,34 @@
     scroll-margin-block-start: var(--space-4);
   }
 
-  /* Each column has a set share of the width, so a long email address
-     never widens the table past its frame. Below its least width the table
-     scrolls sideways in its frame. */
+  /* Each column is as wide as what it holds. The email and the phone stay
+     on one line, and the client, the title and the owner wrap at a space
+     where the table is short of room. Below its least width the table
+     scrolls sideways in its frame, so no column is squeezed until a word
+     breaks. */
   .work-clients-contacts-table table {
-    table-layout: fixed;
-    inline-size: 100%;
-    min-inline-size: 52rem;
+    min-inline-size: 64rem;
   }
 
-  /* Wide enough for a full name and the Primary badge on one line. */
-  .work-clients-contacts-table th:nth-child(1) {
-    inline-size: 23%;
+  /* A name stays on one line. The Primary badge goes under it where the
+     two do not fit side by side. */
+  .work-clients-contacts-table td .link-action {
+    white-space: nowrap;
   }
 
-  .work-clients-contacts-table th:nth-child(2) {
-    inline-size: 17%;
-  }
-
-  .work-clients-contacts-table th:nth-child(3) {
-    inline-size: 12%;
-  }
-
-  .work-clients-contacts-table th:nth-child(4) {
-    inline-size: 22%;
-  }
-
-  .work-clients-contacts-table th:nth-child(5) {
-    inline-size: 13%;
-  }
-
-  .work-clients-contacts-table th:nth-child(6) {
-    inline-size: 13%;
-  }
-
-  /* An email address has no space to wrap at, so it breaks where it must. */
-  .work-clients-contacts-table td {
-    overflow-wrap: anywhere;
+  /* An email address has no space to wrap at, so it is never wrapped. Its
+     column is as wide as the longest address on the page, up to this
+     width, and a longer address is cut with an ellipsis. The link is a
+     block as wide as its text, so the cut is drawn and the row keeps the
+     height of one line. It is clipped sideways only (clip, not hidden), so
+     the line under a link is drawn in full below the text. */
+  .work-clients-contacts-email {
+    display: block;
+    inline-size: fit-content;
+    max-inline-size: 24rem;
+    overflow-x: clip;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* Why an export was refused, on its own line under the header. */

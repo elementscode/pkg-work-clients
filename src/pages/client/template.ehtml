@@ -548,7 +548,9 @@ function removeContact(state: ClientState): void {
               </TableCell>
               <TableCell>{contact.title ?? ""}</TableCell>
               <TableCell>
-                <a e:if={contact.email} href={mailtoHref(contact.email ?? "")}>{contact.email}</a>
+                <a e:if={contact.email} class="work-clients-client-email" href={mailtoHref(contact.email ?? "")}>
+                  {contact.email}
+                </a>
               </TableCell>
               <TableCell>{contact.phone ?? ""}</TableCell>
               <TableCell align="end">

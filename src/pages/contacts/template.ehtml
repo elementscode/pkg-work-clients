@@ -164,8 +164,10 @@ function exportList(data: ContactsData, state: ContactsState): void {
                 <a href={links.client(contact.clientId)}>{contact.clientName}</a>
               </TableCell>
               <TableCell wrap>{contact.title ?? NONE}</TableCell>
-              <TableCell wrap>
-                <a e:if={contact.email} href={mailtoHref(contact.email ?? "")}>{contact.email}</a>
+              <TableCell>
+                <a e:if={contact.email} class="work-clients-contacts-email" href={mailtoHref(contact.email ?? "")}>
+                  {contact.email}
+                </a>
                 <span e:else>{NONE}</span>
               </TableCell>
               <TableCell>{contact.phone ?? NONE}</TableCell>
