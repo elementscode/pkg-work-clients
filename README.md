@@ -136,103 +136,12 @@ workClients.configure({}, {
 ```
 
 `owedCents` is what the client owes on invoices, which an app reads from its
-invoices package.
+invoices package. The package computes neither amount and makes no invoice:
+with no `amounts` hook each page shows a dash for both.
 
 The services scaffold shows this package in a full app:
 `apps/services/setup/packages.ts` and
 `apps/services/app/pages/clients/list/template.ehtml`.
-
-## Tables
-
-Schema `workClients`. Every table has `id`, `createdAt` and `updatedAt`.
-
-| Table | Columns |
-|---|---|
-| `clients` | `name` (not empty, unique without regard to case), `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country` (each text or null, never `''`), `defaultRateCents` (`bigint`, 0 or more), `paymentTermsDays` (`integer`, 0 to 365, default 30), `status` (default `active`), `userId` (`uuid` or null, unique where it is not null). |
-| `contacts` | `clientId` (a foreign key to `clients`, deleted with the client), `name` (not empty), `title`, `email`, `phone` (each text or null, never `''`), `isPrimary` (default false). A client has one primary contact at most. |
-
-`defaultRateCents` is the hourly rate billed when a task and its project name
-no rate. `userId` is the id of the user a client signs in as, with no foreign
-key.
-
-## Enums
-
-| Postgres type | TypeScript enum | Values |
-|---|---|---|
-| `workClients.clientStatus` | `ClientStatus` | `active`, `archived` |
-
-`ClientFilter` (`active`, `archived`, `all`) is the value of the clients
-page's `?status=`. It is not a column.
-
-## Configuration
-
-`configure(opts?: WorkClientsOptions, hooks?: WorkClientsHooks): void`
-
-| Option | Type | Default | What it sets |
-|---|---|---|---|
-| `currency` | `string` | `"USD"` | The ISO 4217 code of every rate and amount the pages show. |
-
-The app's section is `workClients: { currency: "USD" }`, passed as
-`config.workClients`.
-
-## Hooks
-
-Each hook may return a promise, and the package awaits it.
-
-| Hook | Type | When the package calls it |
-|---|---|---|
-| `authorize` | `(action: WorkClientsAction) => boolean \| Promise<boolean>` | First in each page's `load` and in each `@rpc` function. `true` allows the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws, such as `AuthError`, is thrown on unchanged. |
-| `amounts` | `(clientId?: string) => ClientAmounts[] \| Promise<ClientAmounts[]>` | In each page's `load`, once. It returns `{ clientId, owedCents, unbilledCents }` for each client, or for the one client with a `clientId`. A client with no row shows a dash for Unbilled and Owes and is left out of the totals. With no hook, every amount is a dash. |
-| `sections` | `(client: Client) => ClientSection[] \| Promise<ClientSection[]>` | In the client page's `load`. It returns the cards the page shows after the contacts, in order. |
-| `onSaved` | `(client: Client) => unknown` | After `saveClient`, `archiveClient` and `restoreClient` write a client, inside the same `db.tx()`. A throw in the hook undoes the write. |
-
-```ts
-interface ClientSection {
-  title: string;
-  href?: string;          // a link in the card's header
-  hrefLabel?: string;     // the link's text, "View all" when left out
-  columns: { label: string; align?: "start" | "end" }[];
-  rows: { href?: string; cells: string[] }[];
-  empty: string;          // shown when rows is empty
-}
-```
-
-The first cell of a row that has an `href` is a link to it.
-
-The package's test `src/readme.test.ts` compiles and runs this `onSaved`
-hook:
-
-```ts setup/packages.ts
-const saved: string[] = [];
-
-workClients.configure(config.workClients, {
-  authorize: () => true,
-
-  onSaved: (client) => {
-    saved.push(`${client.name} is ${client.status}`);
-  },
-});
-```
-
-## Permissions
-
-| `WorkClientsAction` | Functions it guards |
-|---|---|
-| `Read` | The `load` of the `clients` page and of the `client` page. |
-| `Manage` | `saveClient`, `archiveClient`, `restoreClient`, `saveContact`, `deleteContact`. |
-| `ReadAmounts` | No function. Each page's `load` asks the hook for it after `Read`. |
-
-For a person without `ReadAmounts`, the page loads with no rate and no
-amount: each client's `defaultRateCents` is 0, the `amounts` hook is not
-called, and the templates draw no rate, unbilled or owes column and none of
-the client page's four figures. For a person without `Manage`, the templates
-leave out the buttons that add or change a client or a contact. A person who
-may `Manage` sets a client's rate, so every role with `Manage` needs
-`ReadAmounts`.
-
-`listClients`, `listClientsPage`, `findClient`, `findClientByUserId`,
-`listContacts`, `clientRateCents` and `clientOptions` do not call
-`authorize`.
 
 ## Exports
 
@@ -241,15 +150,15 @@ Each function is exported from `@elements/work-clients`. The first five are
 
 | Function | What it does |
 |---|---|
-| `saveClient(input: NewClient): Client` | Adds a client, or with `input.id`, changes that client. It trims text and stores empty text as null. It throws a `ValidationError` with a message for each wrong field. |
-| `archiveClient(id: string): Client` | Sets the client's status to `archived`. |
+| `saveClient(input: NewClient): Client` | Adds a client, or with `input.id`, changes that client. A `NewClient` is `{ name: "North Mill", defaultRateCents: 15000 }` with the optional `id`, `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country`, `paymentTermsDays` and `userId`. It trims text and stores empty text as null. It throws a `ValidationError` with a message for each wrong field. |
+| `archiveClient(id: string): Client` | Sets the client's status to `archived`. It deletes nothing, and the package has no function that deletes a client. |
 | `restoreClient(id: string): Client` | Sets the client's status to `active`. |
-| `saveContact(input: NewContact): Contact` | Adds a contact to a client, or with `input.id`, changes that contact. A contact saved with `isPrimary: true` becomes the client's one primary contact. |
+| `saveContact(input: NewContact): Contact` | Adds a contact to a client, or with `input.id`, changes that contact. A `NewContact` is `{ clientId, name: "Ana Ruiz" }` with the optional `id`, `title`, `email`, `phone` and `isPrimary`. A contact saved with `isPrimary: true` becomes the client's one primary contact. |
 | `deleteContact(id: string): void` | Deletes a contact. |
 | `listClients(filter?: { status?: ClientStatus }): Client[]` | The clients by name, all of them or those with one status. |
 | `listClientsPage(filter: { status?: ClientStatus; query?: string }, limit: number, offset: number): { clients: Client[]; total: number }` | One page of the clients by name: those with the status whose name holds `query`. `total` counts every client the filter matches. |
 | `findClient(id: string): Client` | The client with the id. It throws a `NotFoundError` when no client has it. |
-| `findClientByUserId(userId: string): Client \| null` | The client the user signs in as, or null. |
+| `findClientByUserId(userId: string): Client \| null` | The client the user signs in as, or null. The package creates no user and sends no invitation: the app creates the user and saves its id as the client's `userId`. |
 | `listContacts(clientId: string): Contact[]` | The client's contacts, the primary contact first, then by name. |
 | `clientRateCents(clientId: string): number` | The client's `defaultRateCents`. |
 | `clientOptions(): ClientOption[]` | The active clients by name, each as `{ id, name, defaultRateCents }`, for a select in another package's form. |
@@ -277,6 +186,62 @@ functions, which also run in the browser.
 `<ClientFacts client={client} />`: the client's name, address lines and
 billing email, for another page such as an invoice.
 
+## Hooks
+
+Each hook may return a promise, and the package awaits it.
+
+| Hook | Type | When the package calls it |
+|---|---|---|
+| `authorize` | `(action: WorkClientsAction) => boolean \| Promise<boolean>` | First in each page's `load` and in each `@rpc` function. `true` allows the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws, such as `AuthError`, is thrown on unchanged. |
+| `amounts` | `(clientId?: string) => ClientAmounts[] \| Promise<ClientAmounts[]>` | In each page's `load`, once. It returns `{ clientId, owedCents, unbilledCents }` for each client, or for the one client with a `clientId`. A client with no row shows a dash for Unbilled and Owes and is left out of the totals. With no hook, every amount is a dash. |
+| `sections` | `(client: Client) => ClientSection[] \| Promise<ClientSection[]>` | In the client page's `load`. It returns the cards the page shows after the contacts, in order. |
+| `onSaved` | `(client: Client) => unknown` | After `saveClient`, `archiveClient` and `restoreClient` write a client, inside the same `db.tx()`. A throw in the hook undoes the write. |
+
+```ts
+interface ClientSection {
+  title: string;
+  href?: string;          // a link in the card's header
+  hrefLabel?: string;     // the link's text, "View all" when left out
+  columns: { label: string; align?: "start" | "end" }[];
+  rows: { href?: string; cells: string[] }[];
+  empty: string;          // shown when rows is empty
+}
+```
+
+The first cell of a row that has an `href` is a link to it.
+
+`sections` and `onSaved` are given a `Client`:
+
+```ts
+interface Client {
+  id: string;                   // a UUID
+  createdAt: Date;
+  updatedAt: Date;
+  name: string;
+  billingEmail: string | null;  // addressLine1, addressLine2, city, region,
+                                // postalCode and country are string | null too
+  defaultRateCents: number;     // the hourly rate in cents
+  paymentTermsDays: number;
+  status: ClientStatus;
+  userId: string | null;        // the user the client signs in as
+}
+```
+
+The package's test `src/readme.test.ts` compiles and runs this `onSaved`
+hook:
+
+```ts setup/packages.ts
+const saved: string[] = [];
+
+workClients.configure(config.workClients, {
+  authorize: () => true,
+
+  onSaved: (client) => {
+    saved.push(`${client.name} is ${client.status}`);
+  },
+});
+```
+
 ## Pages
 
 Each template takes `data`, which the page's `load(req, res)` returns, and
@@ -293,6 +258,59 @@ status and the search match. The client page shows the client's four figures
 (Owes, Unbilled, Hourly rate, Payment terms), the billing email and address,
 the contacts, then each card the `sections` hook returned, then the
 template's default slot.
+
+## Configuration
+
+`configure(opts?: WorkClientsOptions, hooks?: WorkClientsHooks): void`
+
+| Option | Type | Default | What it sets |
+|---|---|---|---|
+| `currency` | `string` | `"USD"` | The ISO 4217 code of every rate and amount the pages show. |
+
+The app's section is `workClients: { currency: "USD" }`, passed as
+`config.workClients`.
+
+## Permissions
+
+| `WorkClientsAction` | Functions it guards |
+|---|---|
+| `Read` | The `load` of the `clients` page and of the `client` page. |
+| `Manage` | `saveClient`, `archiveClient`, `restoreClient`, `saveContact`, `deleteContact`. |
+| `ReadAmounts` | No function. Each page's `load` asks the hook for it after `Read`. |
+
+For a person without `ReadAmounts`, the page loads with no rate and no
+amount: each client's `defaultRateCents` is 0, the `amounts` hook is not
+called, and the templates draw no rate, unbilled or owes column and none of
+the client page's four figures. For a person without `Manage`, the templates
+leave out the buttons that add or change a client or a contact. A person who
+may `Manage` sets a client's rate, so every role with `Manage` needs
+`ReadAmounts`.
+
+`listClients`, `listClientsPage`, `findClient`, `findClientByUserId`,
+`listContacts`, `clientRateCents` and `clientOptions` do not call
+`authorize`.
+
+## Tables
+
+Schema `workClients`. Every table has `id`, `createdAt` and `updatedAt`.
+
+| Table | Columns |
+|---|---|
+| `clients` | `name` (not empty, unique without regard to case), `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country` (each text or null, never `''`), `defaultRateCents` (`bigint`, 0 or more), `paymentTermsDays` (`integer`, 0 to 365, default 30), `status` (default `active`), `userId` (`uuid` or null, unique where it is not null). |
+| `contacts` | `clientId` (a foreign key to `clients`, deleted with the client), `name` (not empty), `title`, `email`, `phone` (each text or null, never `''`), `isPrimary` (default false). A client has one primary contact at most. |
+
+`defaultRateCents` is the hourly rate billed when a task and its project name
+no rate. `userId` is the id of the user a client signs in as, with no foreign
+key.
+
+## Enums
+
+| Postgres type | TypeScript enum | Values |
+|---|---|---|
+| `workClients.clientStatus` | `ClientStatus` | `active`, `archived` |
+
+`ClientFilter` (`active`, `archived`, `all`) is the value of the clients
+page's `?status=`. It is not a column.
 
 ## Tests
 
