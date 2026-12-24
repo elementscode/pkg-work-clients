@@ -139,9 +139,9 @@ workClients.configure({}, {
 invoices package. The package computes neither amount and makes no invoice:
 with no `amounts` hook each page shows a dash for both.
 
-The services scaffold shows this package in a full app:
-`apps/services/setup/packages.ts` and
-`apps/services/app/pages/clients/list/template.ehtml`.
+`elements scaffold show services` describes the services scaffold, which uses
+this package in `setup/packages.ts` and
+`app/pages/clients/list/template.ehtml`.
 
 ## Exports
 
