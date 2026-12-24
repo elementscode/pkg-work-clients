@@ -1,7 +1,7 @@
 {
   name: "@elements/work-clients",
-  description: "The clients, or customers, of a service business: each client's billing address, hourly rate, days to pay and contacts, a page that lists the clients and a page for one client.",
-  keywords: ["crm", "customer relationship management", "companies", "people", "directory"],
+  description: "The clients of a service business, or the companies and people a sales team sells to: each one's contacts, owner, lifecycle from lead to customer, billing address and hourly rate, with pages for the lists, an import from a CSV file and an export.",
+  keywords: ["crm", "customer relationship management", "companies", "people", "contacts", "leads", "directory", "csv import"],
   version: "0.1.0",
 
   package: {
