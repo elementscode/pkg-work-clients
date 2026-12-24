@@ -1,6 +1,7 @@
 # @elements/work-clients
 
-A CRM for a service business: the companies and people it works for, its clients, also called customers. The package adds
+The clients, or customers, of a service business: the companies and people
+it works for. The package adds
 clients, each with a billing address, an hourly rate and payment terms, the
 contacts of each client, a page that lists the clients and a page for one
 client. Money is an integer number of cents.
