@@ -474,6 +474,16 @@ export function toDollars(cents: number): number {
   return cents / 100;
 }
 
+/**
+ * The address of the link that writes to an email address: "mailto:" and
+ * the address with every character but its "@" encoded. A "?", "&", "=" or
+ * "%" in a stored address is then part of the address, and the link names
+ * that one recipient and no subject, body or other recipient.
+ */
+export function mailtoHref(email: string): string {
+  return `mailto:${encodeURIComponent(email).replace(/%40/g, "@")}`;
+}
+
 /** Whole cents from dollars. NaN when the dollars are not a number. */
 export function toCents(dollars: number): number {
   return Math.round(dollars * 100);

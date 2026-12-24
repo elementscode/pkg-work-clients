@@ -15,7 +15,7 @@ import { Icon } from "@elements/ui/icon";
 import { ItemGroup, ItemLink } from "@elements/ui/item";
 import { PageHeader } from "@elements/ui/page-header";
 import { ContactFormState, blankContactForm, contactFormOf } from "../../forms";
-import { Contact as ContactRow, capitalized, ownerName } from "../../models";
+import { Contact as ContactRow, capitalized, mailtoHref, ownerName } from "../../models";
 import { deleteContact } from "../../services";
 import { ClientBadge } from "../../templates/client-badge";
 import { ContactForm } from "../../templates/contact-form";
@@ -45,7 +45,7 @@ function summary(state: ContactState, data: ContactData): string {
 }
 
 function mailto(email: string | null): string {
-  return email === null ? "" : `mailto:${email}`;
+  return email === null ? "" : mailtoHref(email);
 }
 
 /* The link that calls a phone number: its digits, with a + kept. */

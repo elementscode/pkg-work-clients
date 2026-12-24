@@ -1,5 +1,5 @@
 import "./style.css";
-import { Client, addressLines } from "../../models";
+import { Client, addressLines, mailtoHref } from "../../models";
 
 /** One line of the address, with an id an e:for keys it by. */
 interface FactLine {
@@ -24,7 +24,7 @@ function lines(client: Client): FactLine[] {
     <p class="work-clients-facts-name">{client.name}</p>
     <p e:for={line of lines(client)} class="work-clients-facts-line">{line.text}</p>
     <p e:if={client.billingEmail} class="work-clients-facts-line">
-      <a href={`mailto:${client.billingEmail}`}>{client.billingEmail}</a>
+      <a href={mailtoHref(client.billingEmail ?? "")}>{client.billingEmail}</a>
     </p>
   </address>
 </ClientFacts>

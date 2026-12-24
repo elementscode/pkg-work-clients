@@ -11,7 +11,7 @@ import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
 import { csvName, downloadCsv } from "../../download";
 import { exportContacts } from "../../export";
-import { ContactRow, capitalized, contactsQuery, ownerName } from "../../models";
+import { ContactRow, capitalized, contactsQuery, mailtoHref, ownerName } from "../../models";
 import { ownerFilterChoices } from "../../page-options";
 
 /* Shown where a contact has no value. */
@@ -165,7 +165,7 @@ function exportList(data: ContactsData, state: ContactsState): void {
               </TableCell>
               <TableCell wrap>{contact.title ?? NONE}</TableCell>
               <TableCell wrap>
-                <a e:if={contact.email} href={`mailto:${contact.email}`}>{contact.email}</a>
+                <a e:if={contact.email} href={mailtoHref(contact.email ?? "")}>{contact.email}</a>
                 <span e:else>{NONE}</span>
               </TableCell>
               <TableCell>{contact.phone ?? NONE}</TableCell>
