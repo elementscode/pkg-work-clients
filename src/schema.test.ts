@@ -1,5 +1,5 @@
 import { test, assert, equal, throws, db } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { CLIENT_STATUSES, ClientLifecycle, ClientStatus } from "./models";
 import { archiveClient, findClient, listClients, listContacts, restoreClient, saveClient } from "./services";
 

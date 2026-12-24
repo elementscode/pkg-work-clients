@@ -9,7 +9,7 @@ import {
   equal,
   throws,
 } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { blankClientForm, blankContactForm, clientFormOf, contactFormOf, toNewClient, toNewContact } from "./forms";
 import {
   Client as ClientRow,

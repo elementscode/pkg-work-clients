@@ -1,5 +1,5 @@
 import { NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { COMPANY_WORDS, ClientFilter, ClientLifecycle, OWNER_ME, clientsQuery, contactsQuery } from "./models";
 import clientLoad, { ClientLinks } from "./pages/client";
 import { Client } from "./pages/client/template";

@@ -1,5 +1,5 @@
 import { ForbiddenError, ValidationError, test, assert, equal, throws } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { createLead } from "./leads";
 import { Client, ClientLifecycle, Lead, WorkClientsAction } from "./models";
 import { findClient, listClients, listContacts, saveClient, saveContact } from "./services";

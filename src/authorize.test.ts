@@ -1,5 +1,5 @@
 import { File, ForbiddenError, Request, Response, test, assert, equal, throws, db } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { exportClients, exportContacts } from "./export";
 import { importFile, previewImport } from "./import";
 import { createLead } from "./leads";

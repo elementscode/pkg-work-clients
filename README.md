@@ -25,15 +25,39 @@ No key must be set. The one key, `currency`, is under Configuration.
 ### Setup
 
 ```ts setup/packages.ts
+import * as auth from "@elements/auth";
 import * as workClients from "@elements/work-clients";
+import { WorkClientsAction } from "@elements/work-clients/models";
 
 workClients.configure({}, {
-  authorize: () => true,
+  currentUserId: () => auth.currentUser()?.id ?? null,
+
+  authorize: (action) => {
+    switch (action) {
+      case WorkClientsAction.CreateLead:
+        return true;
+
+      case WorkClientsAction.Read:
+      case WorkClientsAction.Manage:
+      case WorkClientsAction.ReadAmounts:
+      case WorkClientsAction.Export:
+      case WorkClientsAction.Import:
+        auth.requireRoles(["staff"]);
+
+        return true;
+
+      default:
+        return false;
+    }
+  },
 });
 ```
 
-`authorize` is the one required hook. This one allows every visitor every
-action.
+`authorize` and `currentUserId` are required. This `authorize` allows a
+signed-in user whose row in `auth.users` has the `staff` role, and allows
+`CreateLead` to every visitor, which an app's public enquiry form needs. The
+package refuses every other action for a person who is not signed in before
+it asks the hook.
 
 ### Routes
 
@@ -98,7 +122,7 @@ lower case.
 
 ### Hooks
 
-Every hook but `authorize` is optional: see Hooks. With no `users` hook a
+Every hook but `authorize` and `currentUserId` is optional: see Hooks. With no `users` hook a
 page shows no owner, and with no `amounts` hook it shows a dash for Unbilled
 and Owes. The package computes no amount and makes no invoice.
 
@@ -191,7 +215,7 @@ Each hook may return a promise, and the package awaits it.
 | `amounts` | `(clientId?: string) => ClientAmounts[] \| Promise<ClientAmounts[]>` | Returns `{ clientId, owedCents, unbilledCents }` for each client, or for the one client with a `clientId`. A client with no row shows a dash and is left out of the totals. |
 | `sections` | `(client: Client) => ClientSection[] \| Promise<ClientSection[]>` | The cards the client page shows after the contacts. |
 | `users` | `() => { id: string; name: string }[]` | The app's users who can own a client. With it the pages show an owner column, an owner filter and an owner select. |
-| `currentUserId` | `() => string \| null` | The current user, who "Mine" in the owner filter lists. |
+| `currentUserId` | `() => string \| null` | The id of the signed-in user, or `null` for nobody. With `null`, and with no hook, the package throws a `ForbiddenError` for every action but `CreateLead` and does not ask `authorize`. The user is also who "Mine" in the owner filter lists. |
 | `onSaved` | `(client: Client) => unknown` | Called after a client is added or changed, by any function, inside the same `db.tx()`. A throw undoes the write. |
 | `onLead` | `(lead: Lead) => unknown` | Called by `createLead`, inside its `db.tx()`. An app writes the note to its own timeline or sends an email. |
 
@@ -201,11 +225,26 @@ client, then about the client with its new owner.
 
 ```ts setup/packages.ts
 authorize: (action, about) => {
-  if (action !== WorkClientsAction.Manage) {
-    return true;
-  }
+  switch (action) {
+    case WorkClientsAction.CreateLead:
+      return true;
 
-  return about.client !== null && about.client.ownerUserId === about.userId;
+    case WorkClientsAction.Manage:
+      auth.requireRoles(["staff"]);
+
+      return about.userId !== null && about.client?.ownerUserId === about.userId;
+
+    case WorkClientsAction.Read:
+    case WorkClientsAction.ReadAmounts:
+    case WorkClientsAction.Export:
+    case WorkClientsAction.Import:
+      auth.requireRoles(["staff"]);
+
+      return true;
+
+    default:
+      return false;
+  }
 },
 ```
 

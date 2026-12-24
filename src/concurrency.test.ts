@@ -7,7 +7,7 @@
  * @test tx=false
  */
 import { File, test, assert, equal, db } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { importFile } from "./import";
 import { createLead } from "./leads";
 import { ClientLifecycle, ImportResult, Lead } from "./models";

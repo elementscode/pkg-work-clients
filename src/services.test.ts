@@ -1,5 +1,5 @@
 import { NotFoundError, ValidationError, test, assert, equal, throws, db } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { Client, ClientStatus, NewClient } from "./models";
 import {
   archiveClient,

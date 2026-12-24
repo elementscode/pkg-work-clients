@@ -1,5 +1,5 @@
 import { File, ValidationError, test, assert, equal, throws, db } from "@elements/app";
-import { configure } from "./configure";
+import { configure } from "./test-user";
 import { exportClients, exportContacts } from "./export";
 import { importFile, matchFields, parseCsv, previewImport } from "./import";
 import {

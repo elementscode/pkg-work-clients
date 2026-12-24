@@ -94,6 +94,14 @@ const DEFAULTS: Required<WorkClientsOptions> = {
   currency: "USD",
 };
 
+/*
+ * The actions the app's hook is asked about for a person who is not signed
+ * in. CreateLead is the one: an app's public enquiry form calls createLead()
+ * for a visitor, and the function adds a new lead and changes no stored
+ * client. Every other action is refused for nobody before the hook is asked.
+ */
+const PUBLIC_ACTIONS: WorkClientsAction[] = [WorkClientsAction.CreateLead];
+
 let options: Required<WorkClientsOptions> = DEFAULTS;
 
 let hooks: WorkClientsHooks = {};
@@ -149,6 +157,12 @@ export async function authorizeAsync(action: WorkClientsAction, client: Client |
   }
 
   const about: WorkClientsRequest = { userId: await readCurrentUserIdAsync(), client };
+
+  // Nobody is signed in: the package refuses, and the hook is not asked.
+  if (about.userId === null && !PUBLIC_ACTIONS.includes(action)) {
+    throw new ForbiddenError();
+  }
+
   const answer: unknown = await hooks.authorize(action, about);
 
   if (answer !== true) {
