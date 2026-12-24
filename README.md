@@ -51,6 +51,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/clients/template.ehtml
+import "#app/shared/styles/page.css";
 import type { ClientsData } from "@elements/work-clients/pages/clients";
 import { Clients } from "@elements/work-clients/pages/clients/template";
 
