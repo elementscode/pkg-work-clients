@@ -49,10 +49,14 @@ export interface ClientFormState {
 }
 
 /**
- * The form that adds a client: no rate yet, 30 days to pay, no owner, and
- * the customer lifecycle unless another is given.
+ * The form that adds a client: no rate yet, 30 days to pay, and the
+ * customer lifecycle and no owner unless another is given. ownerUserId is
+ * the id of the owner the form opens with.
  */
-export function blankClientForm(lifecycle: ClientLifecycle = ClientLifecycle.Customer): ClientFormState {
+export function blankClientForm(
+  lifecycle: ClientLifecycle = ClientLifecycle.Customer,
+  ownerUserId: string = "",
+): ClientFormState {
   return {
     id: "",
     name: "",
@@ -66,7 +70,7 @@ export function blankClientForm(lifecycle: ClientLifecycle = ClientLifecycle.Cus
     rate: "",
     terms: "30",
     lifecycle,
-    ownerUserId: "",
+    ownerUserId,
     note: "",
     open: false,
     saving: false,

@@ -26,6 +26,12 @@ export interface OwnerView {
 
   /** Whether the app's currentUserId hook names a user, so the owner filter has "Mine". */
   hasMine: boolean;
+
+  /**
+   * The owner the form that adds a client opens with: the current user's id
+   * when that user is one of the owners, else "" for nobody.
+   */
+  newClientOwner: string;
 }
 
 /**
@@ -36,10 +42,18 @@ export interface OwnerView {
  */
 export function ownerView(): OwnerView {
   if (!hasOwners()) {
-    return { owners: [], hasOwners: false, hasMine: false };
+    return { owners: [], hasOwners: false, hasMine: false, newClientOwner: "" };
   }
 
-  return { owners: readOwners(), hasOwners: true, hasMine: readCurrentUserId() !== null };
+  const owners = readOwners();
+  const userId = readCurrentUserId();
+
+  return {
+    owners,
+    hasOwners: true,
+    hasMine: userId !== null,
+    newClientOwner: owners.find((owner) => owner.id === userId)?.id ?? "",
+  };
 }
 
 /**
@@ -86,7 +100,7 @@ export function listOwner(value: unknown, options: PageOptions | undefined, view
 }
 
 /** The choices of a page's owner select, as NativeSelect takes them. */
-export function ownerFilterChoices(view: OwnerView): { value: string; label: string }[] {
+export function ownerFilterChoices(view: Pick<OwnerView, "owners" | "hasMine">): { value: string; label: string }[] {
   const choices = [{ value: "", label: "Any owner" }];
 
   if (view.hasMine) {

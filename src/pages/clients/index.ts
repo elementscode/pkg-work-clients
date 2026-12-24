@@ -97,6 +97,12 @@ export interface ClientsData {
   hasMine: boolean;
 
   /**
+   * The owner the dialog that adds a client opens with: the current user's
+   * id when that user is one of owners, else "" for nobody.
+   */
+  newClientOwner: string;
+
+  /**
    * What the clients of this page owe and have unbilled: the row the app's
    * amounts hook returned for each client that has one. The page shows a
    * dash for a client with no row.
@@ -193,6 +199,7 @@ export default function load(req: Request, res: Response, options: PageOptions =
     owners: owners.owners,
     hasOwners: owners.hasOwners,
     hasMine: owners.hasMine,
+    newClientOwner: owners.newClientOwner,
     amounts: listed.amounts,
     totals: listed.totals,
     hasAmounts: hasAmounts(),

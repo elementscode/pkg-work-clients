@@ -174,8 +174,15 @@ function startingLifecycle(data: ClientsData): ClientLifecycle {
   return data.billing ? ClientLifecycle.Customer : ClientLifecycle.Lead;
 }
 
+/* The form that adds a client as it opens: the list's starting lifecycle,
+   and the owner the page's data names, which is the person signed in when
+   they can own a client. */
+function addForm(data: ClientsData): ClientFormState {
+  return blankClientForm(startingLifecycle(data), data.newClientOwner);
+}
+
 function openAdd(data: ClientsData, form: ClientFormState): void {
-  Object.assign(form, blankClientForm(startingLifecycle(data)));
+  Object.assign(form, addForm(data));
   form.open = true;
 }
 
@@ -215,7 +222,7 @@ function exportList(data: ClientsData, state: ClientsState): void {
 <Clients (
   data: ClientsData,
   links: ClientsLinks,
-  private form: ClientFormState = blankClientForm(),
+  private form: ClientFormState = addForm(data),
   private pending: PendingFilter = { query: data.query, status: data.filter, owner: data.owner },
   private state: ClientsState = { exporting: false, error: "" },
 )>

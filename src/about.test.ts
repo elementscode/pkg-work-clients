@@ -1,6 +1,7 @@
 import { ForbiddenError, NotFoundError, Request, Response, test, assert, equal, throws, db } from "@elements/app";
 import { configure } from "./configure";
 import { exportClients } from "./export";
+import { ClientFormState, blankClientForm, toNewClient } from "./forms";
 import { createLead } from "./leads";
 import {
   Client,
@@ -113,6 +114,18 @@ function ground(): { mine: Client; theirs: Client; archived: Client; myContact: 
   const theirContact = saveContact({ clientId: theirs.id, name: "About Theo", isPrimary: true }).id;
 
   return { mine, theirs, archived, myContact, theirContact };
+}
+
+/* What the clients page's form sends in an app with a users hook. */
+const FORM_PARTS = { billing: true, owner: true };
+
+/* The form that adds a client as the clients page opens it for the person
+   signed in, with the name and the rate a person has to type and the owner
+   select as it opened. */
+function openedForm(name: string): ClientFormState {
+  const opened = blankClientForm(ClientLifecycle.Customer, clientsLoad(request(), RESPONSE).newClientOwner);
+
+  return { ...opened, name, rate: "150" };
 }
 
 test("about", () => {
@@ -305,6 +318,50 @@ test("about", () => {
       [null, "About Asked Co", ClientLifecycle.Prospect, BEN, "active"],
       [null, "About Plain Co", ClientLifecycle.Customer, null, "active"],
     ]);
+  });
+
+  test("the form that adds a client opens with the signed-in person as owner when they are one of the owners", () => {
+    allowAll();
+
+    const data = clientsLoad(request(), RESPONSE);
+
+    equal(data.newClientOwner, ADA);
+    equal(blankClientForm(ClientLifecycle.Customer, data.newClientOwner).ownerUserId, ADA);
+  });
+
+  test("the form that adds a client opens with no owner for a person who is not one of the owners", () => {
+    configure({}, { authorize: () => true, users: () => USERS, currentUserId: () => NO_ID });
+
+    equal(clientsLoad(request(), RESPONSE).newClientOwner, "");
+
+    configure({}, { authorize: () => true, currentUserId: () => ADA });
+
+    equal(clientsLoad(request(), RESPONSE).newClientOwner, "", "an app with no users hook has no owner");
+    equal(blankClientForm().ownerUserId, "");
+  });
+
+  test("a client added from the form as it opens is stored with the signed-in person as owner", () => {
+    allowAll();
+
+    const added = saveClient(toNewClient(openedForm("About Opened Co"), FORM_PARTS));
+
+    equal(added.ownerUserId, ADA);
+    equal(stored(), [`About Opened Co | active | customer | ${ADA}`]);
+  });
+
+  test("a person allowed to add only clients they own adds one from the form as it opens", () => {
+    configure({}, {
+      authorize: (action, about) => {
+        return action !== WorkClientsAction.Manage || about.client?.ownerUserId === about.userId;
+      },
+      users: () => USERS,
+      currentUserId: () => BEN,
+    });
+
+    const added = saveClient(toNewClient(openedForm("About Rep Co"), FORM_PARTS));
+
+    equal(added.ownerUserId, BEN);
+    equal(stored(), [`About Rep Co | active | customer | ${BEN}`]);
   });
 
   test("a request about no client is given null: a list, an export, an import and a lead", () => {
