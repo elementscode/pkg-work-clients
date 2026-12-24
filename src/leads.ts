@@ -51,9 +51,10 @@ function lockLead(key: string): void {
   `;
 }
 
-/* The contacts with an email, whatever its capitals, each with its client,
-   the oldest first. */
-function contactsByEmail(email: string): { contact: Contact; client: Client }[] {
+/* The oldest contact with an email, whatever its capitals, with its client,
+   or null when no contact has it. One contact is read however many have
+   the email. */
+function contactByEmail(email: string): { contact: Contact; client: Client } | null {
   const found = db.query<{ id: string }>`
     select id
     from workClients.contacts
@@ -61,13 +62,16 @@ function contactsByEmail(email: string): { contact: Contact; client: Client }[] 
     order by
       createdAt,
       id
-  `.all();
+    limit 1
+  `.first();
 
-  return found.map((row) => {
-    const contact = findContact(row.id);
+  if (!found) {
+    return null;
+  }
 
-    return { contact, client: findClient(contact.clientId) };
-  });
+  const contact = findContact(found.id);
+
+  return { contact, client: findClient(contact.clientId) };
 }
 
 /* The client with a name, whatever its capitals. */
@@ -82,18 +86,35 @@ function clientByName(name: string): Client | null {
 }
 
 /* A name no client has, for a lead that matches a stored client or
-   contact: the name with the person's email after it, and then a number.
-   No two clients have one name, and the lead is its own client. */
+   contact: the name with the person's email after it, and then a number
+   one above the highest number a client with that name has. No two clients
+   have one name, and the lead is its own client. It runs one query however
+   many clients have the name. */
 function freeName(name: string, email: string): string {
   const named = `${name} (${email})`;
 
-  let free = named;
+  const taken = db.query<{ plain: boolean; highest: number | null }>`
+    select
+      coalesce(bool_or(lower(name) = lower(${named})), false) as plain,
+      max(
+        case
+          when lower(name) <> lower(${named}) then substr(lower(name), length(lower(${named})) + 2)::int
+        end
+      ) as highest
+    from workClients.clients
+    where
+      lower(name) = lower(${named})
+      or (
+        left(lower(name), length(lower(${named})) + 1) = lower(${named}) || ' '
+        and substr(lower(name), length(lower(${named})) + 2) ~ '^[0-9]{1,9}$'
+      )
+  `.firstOrThrow();
 
-  for (let count = 2; clientByName(free) !== null; count++) {
-    free = `${named} ${count}`;
+  if (!taken.plain && taken.highest === null) {
+    return named;
   }
 
-  return free;
+  return `${named} ${Math.max(taken.highest ?? 1, 1) + 1}`;
 }
 
 /**
@@ -133,14 +154,14 @@ export function createLead(input: NewLead): void {
   db.tx(() => {
     lockLead(lead.email);
 
-    const known = contactsByEmail(lead.email);
+    const known = contactByEmail(lead.email);
 
     lockLead(company);
 
     const named = clientByName(company);
 
     const match: LeadMatch | null =
-      known.length > 0 ? { client: known[0].client, contact: known[0].contact } :
+      known !== null ? { client: known.client, contact: known.contact } :
       named !== null ? { client: named, contact: null } :
       null;
 

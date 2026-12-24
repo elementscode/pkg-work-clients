@@ -62,6 +62,21 @@ function stored(): string[] {
   `.all().map((row) => row.line);
 }
 
+/* How many times this transaction has read the two tables, by a scan of
+   the table or of one of its indexes, as Postgres counts them. The schema
+   workClients is work_clients in the database. */
+function scans(): number {
+  const row = db.query<{ scans: number }>`
+    select coalesce(sum(coalesce(seq_scan, 0) + coalesce(idx_scan, 0)), 0)::int as scans
+    from pg_stat_xact_user_tables
+    where
+      schemaname = 'work_clients'
+      and relname in ('clients', 'contacts')
+  `.firstOrThrow();
+
+  return row.scans;
+}
+
 /* The owner staff give a stored lead. */
 const OWNER = "66666666-6666-4666-8666-666666666666";
 
@@ -389,6 +404,38 @@ test("leads", () => {
 
     assert(throws(() => saveClient({ name: "Lead Sneak Co" })) instanceof AuthError, "Manage is still refused");
     equal(leadClients().length, 1);
+  });
+
+  test("the twelfth repeat of a lead reads the tables as often as the third, and takes the number after the highest", () => {
+    customer("Lead Repeat Co");
+    publicOnly();
+
+    const costs: number[] = [];
+
+    for (let at = 0; at < 12; at++) {
+      const before = scans();
+
+      createLead({ company: "Lead Repeat Co", name: "Ben Okafor", email: "ben@lead-known.example" });
+      costs.push(scans() - before);
+    }
+
+    assert(costs[2] > 0, "the scans are counted");
+    equal(costs[11], costs[2], `the scans of each repeat were ${costs.join(", ")}`);
+    equal(told[0].client.name, "Lead Repeat Co (ben@lead-known.example)");
+    equal(told[1].client.name, "Lead Repeat Co (ben@lead-known.example) 2");
+    equal(told[11].client.name, "Lead Repeat Co (ben@lead-known.example) 12");
+    equal(told[11].match?.contact?.name, "Ben Okafor");
+
+    // A number a person typed, in other capitals, counts too.
+    db.query`
+      update workClients.clients
+      set name = 'LEAD Repeat Co (ben@lead-known.example) 40'
+      where id = ${told[4].client.id}
+    `;
+
+    createLead({ company: "Lead Repeat Co", name: "Ben Okafor", email: "ben@lead-known.example" });
+
+    equal(told[12].client.name, "Lead Repeat Co (ben@lead-known.example) 41");
   });
 
   test("an onLead hook that throws undoes the lead", () => {
