@@ -16,12 +16,13 @@
     min-inline-size: 52rem;
   }
 
+  /* Wide enough for a full name and the Primary badge on one line. */
   .work-clients-contacts-table th:nth-child(1) {
-    inline-size: 16%;
+    inline-size: 23%;
   }
 
   .work-clients-contacts-table th:nth-child(2) {
-    inline-size: 18%;
+    inline-size: 17%;
   }
 
   .work-clients-contacts-table th:nth-child(3) {
@@ -29,15 +30,15 @@
   }
 
   .work-clients-contacts-table th:nth-child(4) {
-    inline-size: 25%;
+    inline-size: 22%;
   }
 
   .work-clients-contacts-table th:nth-child(5) {
-    inline-size: 14%;
+    inline-size: 13%;
   }
 
   .work-clients-contacts-table th:nth-child(6) {
-    inline-size: 15%;
+    inline-size: 13%;
   }
 
   /* An email address has no space to wrap at, so it breaks where it must. */
