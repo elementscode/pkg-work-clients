@@ -1,9 +1,12 @@
 /** What a person can do with clients. The app's authorize hook is given one. */
 export enum WorkClientsAction {
-  /** Open the clients page and the page of one client. */
+  /** Open the clients page, the contacts page and the page of one client or one contact. */
   Read,
 
-  /** Add, change, archive and restore a client, and add, change and delete its contacts. */
+  /**
+   * Add, change, archive and restore a client, set its lifecycle and its
+   * owner, and add, change and delete its contacts.
+   */
   Manage,
 
   /**
@@ -11,6 +14,19 @@ export enum WorkClientsAction {
    * The pages leave them out of their data for a person who may not.
    */
   ReadAmounts,
+
+  /** Download the listed clients or contacts as a CSV file. */
+  Export,
+
+  /** Open the import page and add clients and contacts from a CSV file. */
+  Import,
+
+  /**
+   * Add a lead with createLead(), as an app's public form does. An app can
+   * allow it for a visitor who is not signed in and allow that visitor
+   * nothing else.
+   */
+  CreateLead,
 }
 
 /**
@@ -23,15 +39,152 @@ export enum ClientStatus {
   Archived = "archived",
 }
 
-/** Which clients the clients page lists. The values are what the page's ?status= takes. */
+/**
+ * Where a client is in its life with the business. The values are the
+ * labels of the Postgres type workClients.clientLifecycle. A lead asked or
+ * was found, a prospect is being sold to, a customer buys, and a former
+ * client stopped.
+ */
+export enum ClientLifecycle {
+  Lead = "lead",
+  Prospect = "prospect",
+  Customer = "customer",
+  Former = "former",
+}
+
+/**
+ * Which clients the clients page lists. The values are what the page's
+ * ?status= takes. active is every client that is not archived, and lead,
+ * prospect, customer and former are the ones of them with that lifecycle.
+ */
 export enum ClientFilter {
   Active = "active",
+  Lead = "lead",
+  Prospect = "prospect",
+  Customer = "customer",
+  Former = "former",
   Archived = "archived",
   All = "all",
 }
 
+/** Every filter of the clients page, in the order its select offers them. */
+export const CLIENT_FILTERS: ClientFilter[] = [
+  ClientFilter.Active,
+  ClientFilter.Lead,
+  ClientFilter.Prospect,
+  ClientFilter.Customer,
+  ClientFilter.Former,
+  ClientFilter.Archived,
+  ClientFilter.All,
+];
+
+const FILTER_LABELS: Record<ClientFilter, string> = {
+  [ClientFilter.Active]: "Active",
+  [ClientFilter.Lead]: "Leads",
+  [ClientFilter.Prospect]: "Prospects",
+  [ClientFilter.Customer]: "Customers",
+  [ClientFilter.Former]: "Former",
+  [ClientFilter.Archived]: "Archived",
+  [ClientFilter.All]: "All",
+};
+
+/** A filter as the clients page's select names it: "Leads". */
+export function filterLabel(filter: ClientFilter): string {
+  return FILTER_LABELS[filter];
+}
+
 /** Every status of a client. */
 export const CLIENT_STATUSES: ClientStatus[] = [ClientStatus.Active, ClientStatus.Archived];
+
+/** Every lifecycle of a client, in the order a client moves through them. */
+export const CLIENT_LIFECYCLES: ClientLifecycle[] = [
+  ClientLifecycle.Lead,
+  ClientLifecycle.Prospect,
+  ClientLifecycle.Customer,
+  ClientLifecycle.Former,
+];
+
+const LIFECYCLE_LABELS: Record<ClientLifecycle, string> = {
+  [ClientLifecycle.Lead]: "Lead",
+  [ClientLifecycle.Prospect]: "Prospect",
+  [ClientLifecycle.Customer]: "Customer",
+  [ClientLifecycle.Former]: "Former",
+};
+
+/** A lifecycle as a page shows it: "Lead". */
+export function lifecycleLabel(lifecycle: ClientLifecycle): string {
+  return LIFECYCLE_LABELS[lifecycle];
+}
+
+/** The lifecycle a text names, or null when it names none. */
+export function parseLifecycle(value: unknown): ClientLifecycle | null {
+  return CLIENT_LIFECYCLES.find((each) => each === value) ?? null;
+}
+
+/**
+ * The nouns the pages use, in lower case. An app's page passes them to a
+ * page's load function, so one app says "Clients" and "Contacts" and
+ * another says "Companies" and "People". area is the small label over a
+ * page's title.
+ */
+export interface Words {
+  area: string;
+  client: string;
+  clients: string;
+  contact: string;
+  contacts: string;
+}
+
+/** The words of a service business. Every page uses them when it is given none. */
+export const CLIENT_WORDS: Words = {
+  area: "Work",
+  client: "client",
+  clients: "clients",
+  contact: "contact",
+  contacts: "contacts",
+};
+
+/** The words of a business that sells to companies. */
+export const COMPANY_WORDS: Words = {
+  area: "Sales",
+  client: "company",
+  clients: "companies",
+  contact: "person",
+  contacts: "people",
+};
+
+/** What an app's page decides about a page of the package. */
+export interface PageOptions {
+  /** The nouns the page uses. CLIENT_WORDS when left out. */
+  words?: Words;
+
+  /**
+   * False for a business that does not bill its clients by the hour: the
+   * page then has no hourly rate, no payment terms and no amounts, and the
+   * amounts hook is not asked. True when left out.
+   */
+  billing?: boolean;
+}
+
+/** A word with its first letter a capital: "Companies". */
+export function capitalized(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** A person at the business who can own a client, from the app's users hook. */
+export interface Owner {
+  id: string;
+  name: string;
+}
+
+/** The name of the owner with an id, or "" when the list has no such person. */
+export function ownerName(owners: Owner[], id: string | null): string {
+  if (id === null) {
+    return "";
+  }
+
+  return owners.find((owner) => owner.id === id)?.name ?? "";
+}
 
 /** A company or a person the business works for. A part it does not have is null, never "". */
 export interface Client {
@@ -58,13 +211,22 @@ export interface Client {
 
   /** An identity.users.id of a client who can sign in, or null. */
   userId: string | null;
+  lifecycle: ClientLifecycle;
+
+  /** An identity.users.id of the person at the business who looks after the client, or null. */
+  ownerUserId: string | null;
+
+  /** What the business wrote down about the client, or null. */
+  note: string | null;
 }
 
 /**
  * A client to add, or with an id, the new values of the client that has it.
  * Text is trimmed, and text left out or empty is stored as null.
- * paymentTermsDays and userId left out keep what the client has, and a new
- * client gets 30 days and no user. A userId of null removes the user.
+ * defaultRateCents, paymentTermsDays, userId, lifecycle, ownerUserId and
+ * note left out keep what the client has, and a new client gets a rate of
+ * 0, 30 days, no user, the customer lifecycle, no owner and no note. A
+ * userId or an ownerUserId of null removes it.
  */
 export interface NewClient {
   id?: string;
@@ -76,9 +238,12 @@ export interface NewClient {
   region?: string | null;
   postalCode?: string | null;
   country?: string | null;
-  defaultRateCents: number;
+  defaultRateCents?: number;
   paymentTermsDays?: number;
   userId?: string | null;
+  lifecycle?: ClientLifecycle;
+  ownerUserId?: string | null;
+  note?: string | null;
 }
 
 /** A person at a client. */
@@ -109,6 +274,66 @@ export interface NewContact {
   email?: string | null;
   phone?: string | null;
   isPrimary?: boolean;
+}
+
+/** A contact with what a list of every contact shows of its client. */
+export interface ContactRow extends Contact {
+  clientName: string;
+  clientStatus: ClientStatus;
+  clientLifecycle: ClientLifecycle;
+
+  /** The owner of the contact's client, or null. */
+  ownerUserId: string | null;
+}
+
+/**
+ * What another package's card or picker shows of a client. It has an id and
+ * a name, so it is also an entry of a directory another package asks for.
+ */
+export interface ClientSummary {
+  id: string;
+  name: string;
+  city: string | null;
+  region: string | null;
+  status: ClientStatus;
+  lifecycle: ClientLifecycle;
+  ownerUserId: string | null;
+}
+
+/** What another package's card or picker shows of a contact. */
+export interface ContactSummary {
+  id: string;
+  name: string;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
+  clientId: string;
+  clientName: string;
+}
+
+/** What createLead() takes: who asked, and what they wrote. */
+export interface NewLead {
+  /** The company's name. A lead with none is named for the person. */
+  company?: string | null;
+
+  /** The person's name. */
+  name: string;
+  email: string;
+
+  /** What the person wrote. It becomes the note of a client the lead adds. */
+  note?: string | null;
+}
+
+/**
+ * What createLead() returns and the onLead hook is given: the client and
+ * the contact of the lead. created is false when a contact already had the
+ * email, and the client and the contact are then the ones it found.
+ */
+export interface Lead {
+  client: Client;
+  contact: Contact;
+  created: boolean;
+  note: string | null;
 }
 
 /**
@@ -191,7 +416,7 @@ export function addressLines(client: Address): string[] {
 }
 
 /** Where a client is, for a list: "Portland, OR". Empty when the client has neither. */
-export function cityAndRegion(client: Address): string {
+export function cityAndRegion(client: { city: string | null; region: string | null }): string {
   return present([client.city, client.region]).join(", ");
 }
 
@@ -244,25 +469,51 @@ export function amountsOf(amounts: ClientAmounts[], clientId: string): ClientAmo
   return amounts.find((each) => each.clientId === clientId) ?? noAmounts(clientId);
 }
 
-/**
- * The query string that makes the clients page list the clients of a
- * filter, such as "?status=all&q=north&page=3". With a query, only the
- * clients whose name holds it. With a page after the first, that page. It
- * is a relative link, which the browser resolves against the address of the
- * clients page it is on.
- */
-export function clientsQuery(filter: ClientFilter, query: string = "", page: number = 1): string {
-  const params = new URLSearchParams({ status: filter });
+/** The value of ?owner= that lists the clients of the current user. */
+export const OWNER_ME = "me";
 
+/** The value of ?owner= that lists the clients nobody owns. */
+export const OWNER_NONE = "none";
+
+/* Adds a search, an owner and a page to the parameters of a query. */
+function withNarrowing(params: URLSearchParams, query: string, page: number, owner: string): string {
   if (query !== "") {
     params.set("q", query);
+  }
+
+  if (owner !== "") {
+    params.set("owner", owner);
   }
 
   if (page > 1) {
     params.set("page", String(page));
   }
 
-  return `?${params.toString()}`;
+  const text = params.toString();
+
+  return text === "" ? "?" : `?${text}`;
+}
+
+/**
+ * The query string that makes the clients page list the clients of a
+ * filter, such as "?status=all&q=north&page=3". With a query, only the
+ * clients whose name holds it. With a page after the first, that page. With
+ * an owner, a user's id, "me" or "none", only the clients of that owner. It
+ * is a relative link, which the browser resolves against the address of
+ * the clients page it is on.
+ */
+export function clientsQuery(
+  filter: ClientFilter,
+  query: string = "",
+  page: number = 1,
+  owner: string = "",
+): string {
+  return withNarrowing(new URLSearchParams({ status: filter }), query, page, owner);
+}
+
+/** The query string of the contacts page, such as "?q=ruiz&owner=me&page=2". */
+export function contactsQuery(query: string = "", page: number = 1, owner: string = ""): string {
+  return withNarrowing(new URLSearchParams(), query, page, owner);
 }
 
 /** The page a ?page= value names, counted from 1. Page 1 when it names none. */
@@ -310,4 +561,208 @@ export function withContact(contacts: Contact[], saved: Contact): Contact[] {
     .map((contact) => (saved.isPrimary ? { ...contact, isPrimary: false } : contact));
 
   return sortContacts([...others, saved]);
+}
+
+/**
+ * What a column of an imported file holds. Each row of the file is one
+ * client, and when it names a person, one contact of that client.
+ */
+export enum ImportField {
+  ClientName = "clientName",
+  BillingEmail = "billingEmail",
+  AddressLine1 = "addressLine1",
+  AddressLine2 = "addressLine2",
+  City = "city",
+  Region = "region",
+  PostalCode = "postalCode",
+  Country = "country",
+  Lifecycle = "lifecycle",
+  Note = "note",
+  ContactName = "contactName",
+  ContactFirstName = "contactFirstName",
+  ContactLastName = "contactLastName",
+  ContactTitle = "contactTitle",
+  ContactEmail = "contactEmail",
+  ContactPhone = "contactPhone",
+}
+
+/** Every field a column can hold, in the order the import page offers them. */
+export const IMPORT_FIELDS: ImportField[] = [
+  ImportField.ClientName,
+  ImportField.BillingEmail,
+  ImportField.AddressLine1,
+  ImportField.AddressLine2,
+  ImportField.City,
+  ImportField.Region,
+  ImportField.PostalCode,
+  ImportField.Country,
+  ImportField.Lifecycle,
+  ImportField.Note,
+  ImportField.ContactName,
+  ImportField.ContactFirstName,
+  ImportField.ContactLastName,
+  ImportField.ContactTitle,
+  ImportField.ContactEmail,
+  ImportField.ContactPhone,
+];
+
+/** A field as the import page names it, in an app's words: "Company name", "Person's email". */
+export function importFieldLabel(field: ImportField, words: Words): string {
+  const client = capitalized(words.client);
+  const contact = capitalized(words.contact);
+
+  switch (field) {
+    case ImportField.ClientName:
+      return `${client} name`;
+
+    case ImportField.BillingEmail:
+      return "Billing email";
+
+    case ImportField.AddressLine1:
+      return "Address line 1";
+
+    case ImportField.AddressLine2:
+      return "Address line 2";
+
+    case ImportField.City:
+      return "City";
+
+    case ImportField.Region:
+      return "State or region";
+
+    case ImportField.PostalCode:
+      return "Postal code";
+
+    case ImportField.Country:
+      return "Country";
+
+    case ImportField.Lifecycle:
+      return "Status";
+
+    case ImportField.Note:
+      return "Note";
+
+    case ImportField.ContactName:
+      return `${contact}: full name`;
+
+    case ImportField.ContactFirstName:
+      return `${contact}: first name`;
+
+    case ImportField.ContactLastName:
+      return `${contact}: last name`;
+
+    case ImportField.ContactTitle:
+      return `${contact}: title`;
+
+    case ImportField.ContactEmail:
+      return `${contact}: email`;
+
+    case ImportField.ContactPhone:
+      return `${contact}: phone`;
+  }
+}
+
+/** The largest file the import takes, in bytes. */
+export const IMPORT_MAX_BYTES = 2_000_000;
+
+/** One column of an imported file: its heading, and the field it is matched to or null. */
+export interface ImportColumn {
+  id: number;
+  header: string;
+  field: ImportField | null;
+}
+
+/** One row of the preview. cells are in the order of the file's columns. */
+export interface ImportRow {
+  id: number;
+  cells: string[];
+}
+
+/** Why the import leaves a row of the file out. */
+export enum ImportProblemReason {
+  NoClientName = "noClientName",
+  BadEmail = "badEmail",
+  BadLifecycle = "badLifecycle",
+  NoContactName = "noContactName",
+}
+
+/**
+ * A row of the file that the import leaves out, and why. row counts from 1,
+ * the heading row included, as a spreadsheet numbers it. value is the text
+ * that is wrong, or "".
+ */
+export interface ImportProblem {
+  row: number;
+  reason: ImportProblemReason;
+  value: string;
+}
+
+/** A problem as the import page words it, in an app's words. */
+export function importProblemText(problem: ImportProblem, words: Words): string {
+  switch (problem.reason) {
+    case ImportProblemReason.NoClientName:
+      return `Row ${problem.row} has no ${words.client} name.`;
+
+    case ImportProblemReason.BadEmail:
+      return `Row ${problem.row}: "${problem.value}" is not an email address.`;
+
+    case ImportProblemReason.BadLifecycle:
+      return `Row ${problem.row}: "${problem.value}" is not a status. Use Lead, Prospect, Customer or Former.`;
+
+    case ImportProblemReason.NoContactName:
+      return `Row ${problem.row} has an email, a title or a phone number and no name for the ${words.contact}.`;
+  }
+}
+
+/** How a file is imported: what each of its columns holds, and the lifecycle of a client whose row names none. */
+export interface ImportRequest {
+  /**
+   * The field of each column, in the order of the file's columns, with null
+   * for a column that is not imported. Null matches the columns by their
+   * headings.
+   */
+  fields: (ImportField | null)[] | null;
+  lifecycle: ClientLifecycle;
+}
+
+/** What an import would do, or did, counted. */
+export interface ImportCounts {
+  /** The rows of the file under its heading line. */
+  rows: number;
+
+  /** Clients the import adds. */
+  clientsAdded: number;
+
+  /** Clients named in the file that the business already has, by name. Their contacts are added to them. */
+  clientsFound: number;
+
+  /** Contacts the import adds. */
+  contactsAdded: number;
+
+  /** People in the file the business already has, by email, or named twice in the file. They are left out. */
+  contactsFound: number;
+
+  /** Rows left out because they cannot be read. */
+  problems: number;
+}
+
+/** What previewImport() returns: the file as it was read, how its columns are matched and what importing it does. */
+export interface ImportPreview {
+  columns: ImportColumn[];
+
+  /** The first rows of the file. */
+  rows: ImportRow[];
+  counts: ImportCounts;
+
+  /** The first rows that are left out. counts.problems counts every one. */
+  problems: ImportProblem[];
+
+  /** False while no column is matched to the client's name. Nothing can be imported then. */
+  ready: boolean;
+}
+
+/** What importFile() returns: what it wrote, counted. */
+export interface ImportResult {
+  counts: ImportCounts;
+  problems: ImportProblem[];
 }

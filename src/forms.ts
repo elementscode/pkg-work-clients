@@ -1,5 +1,14 @@
 import { FieldErrors } from "@elements/app";
-import { Client, Contact, NewClient, NewContact, toCents, toDollars } from "./models";
+import {
+  Client,
+  ClientLifecycle,
+  Contact,
+  NewClient,
+  NewContact,
+  parseLifecycle,
+  toCents,
+  toDollars,
+} from "./models";
 
 /**
  * The fields of the client form as a person types them. rate is the hourly
@@ -19,6 +28,13 @@ export interface ClientFormState {
   rate: string;
   terms: string;
 
+  /** The lifecycle chosen, such as "customer". */
+  lifecycle: string;
+
+  /** The id of the owner chosen, or "" for nobody. */
+  ownerUserId: string;
+  note: string;
+
   /** Whether the dialog that holds the form is open. */
   open: boolean;
 
@@ -32,8 +48,11 @@ export interface ClientFormState {
   error: string;
 }
 
-/** The form that adds a client: no rate yet, and 30 days to pay. */
-export function blankClientForm(): ClientFormState {
+/**
+ * The form that adds a client: no rate yet, 30 days to pay, no owner, and
+ * the customer lifecycle unless another is given.
+ */
+export function blankClientForm(lifecycle: ClientLifecycle = ClientLifecycle.Customer): ClientFormState {
   return {
     id: "",
     name: "",
@@ -46,6 +65,9 @@ export function blankClientForm(): ClientFormState {
     country: "",
     rate: "",
     terms: "30",
+    lifecycle,
+    ownerUserId: "",
+    note: "",
     open: false,
     saving: false,
     errors: {},
@@ -68,6 +90,9 @@ export function clientFormOf(client: Client): ClientFormState {
     country: client.country ?? "",
     rate: toDollars(client.defaultRateCents).toFixed(2),
     terms: String(client.paymentTermsDays),
+    lifecycle: client.lifecycle,
+    ownerUserId: client.ownerUserId ?? "",
+    note: client.note ?? "",
   };
 }
 
@@ -98,11 +123,25 @@ function rateCents(text: string): number {
   return toCents(dollars);
 }
 
+/** Which of a form's fields a save sends besides the ones every form has. */
+export interface ClientFormParts {
+  /** The hourly rate and the payment terms. Left out, the client keeps its own. */
+  billing: boolean;
+
+  /** The owner. Left out when the app has no users hook, and the client keeps its own. */
+  owner: boolean;
+}
+
 /**
  * What saveClient takes for a form. A rate or terms that is not a number
- * becomes -1, which saveClient refuses with a message for that field.
+ * becomes -1, which saveClient refuses with a message for that field. A
+ * form with no billing part sends no rate and no terms, and a form with no
+ * owner part sends no owner.
  */
-export function toNewClient(form: ClientFormState): NewClient {
+export function toNewClient(
+  form: ClientFormState,
+  parts: ClientFormParts = { billing: true, owner: false },
+): NewClient {
   return {
     id: form.id === "" ? undefined : form.id,
     name: form.name,
@@ -113,8 +152,11 @@ export function toNewClient(form: ClientFormState): NewClient {
     region: form.region,
     postalCode: form.postalCode,
     country: form.country,
-    defaultRateCents: rateCents(form.rate),
-    paymentTermsDays: typedNumber(form.terms),
+    defaultRateCents: parts.billing ? rateCents(form.rate) : undefined,
+    paymentTermsDays: parts.billing ? typedNumber(form.terms) : undefined,
+    lifecycle: parseLifecycle(form.lifecycle) ?? undefined,
+    ownerUserId: parts.owner ? form.ownerUserId || null : undefined,
+    note: form.note,
   };
 }
 

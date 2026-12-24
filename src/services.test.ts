@@ -112,13 +112,13 @@ test("services", () => {
   test("saveClient refuses a missing name and a name another client has", () => {
     allow();
 
-    equal(messagesFor(() => saveClient({ ...NORTHWIND, name: "  " }), "name"), ["Enter the client's name."]);
+    equal(messagesFor(() => saveClient({ ...NORTHWIND, name: "  " }), "name"), ["Enter a name."]);
 
     const added = saveClient(NORTHWIND);
 
     equal(
       messagesFor(() => saveClient({ ...NORTHWIND, name: "northwind STUDIO" }), "name"),
-      ["Another client has this name."],
+      ["This name is already in the list."],
     );
 
     equal(saveClient({ ...NORTHWIND, id: added.id, name: "NORTHWIND STUDIO" }).name, "NORTHWIND STUDIO");
@@ -412,7 +412,7 @@ test("services", () => {
 
     equal(
       messagesFor(() => saveContact({ clientId: client.id, name: " " }), "name"),
-      ["Enter the contact's name."],
+      ["Enter a name."],
     );
 
     equal(

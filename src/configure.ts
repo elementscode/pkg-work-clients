@@ -1,5 +1,5 @@
 import { ForbiddenError } from "@elements/app";
-import { Client, ClientAmounts, ClientSection, WorkClientsAction } from "./models";
+import { Client, ClientAmounts, ClientSection, Lead, Owner, WorkClientsAction } from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.workClients`.
@@ -47,10 +47,31 @@ export interface WorkClientsHooks {
   sections?: (client: Client) => ClientSection[] | Promise<ClientSection[]>;
 
   /**
-   * A client was added, changed, archived or restored. `client` is the row
-   * as it was written.
+   * A client was added, changed, archived or restored, or its lifecycle or
+   * its owner was set. `client` is the row as it was written.
    */
   onSaved?: (client: Client) => unknown;
+
+  /**
+   * The people at the business who can own a client, each with the id of
+   * the app's user and a name. With no hook a client has no owner, and the
+   * pages show no owner and no owner filter.
+   */
+  users?: () => Owner[] | Promise<Owner[]>;
+
+  /**
+   * The id of the current user: who "Mine" is in the owner filter. Null, or
+   * no hook, is nobody, and the filter then has no "Mine".
+   */
+  currentUserId?: () => string | null | Promise<string | null>;
+
+  /**
+   * createLead() was called. `lead.created` is false when the person's
+   * email was already a contact's. It is called inside createLead's
+   * `db.tx()`, so an app can write the note to its own timeline or send
+   * someone an email, and a throw undoes the lead.
+   */
+  onLead?: (lead: Lead) => unknown;
 }
 
 const DEFAULTS: Required<WorkClientsOptions> = {
@@ -190,4 +211,57 @@ export function readSections(client: Client): ClientSection[] {
 /** @server */
 export async function readSectionsAsync(client: Client): Promise<ClientSection[]> {
   return hooks.sections ? await hooks.sections(client) : [];
+}
+
+/**
+ * The people who can own a client, from the app's `users` hook. None when
+ * the app passed no hook.
+ *
+ * @server
+ * @redirect to=readOwnersAsync
+ */
+export function readOwners(): Owner[] {
+  throw redirected("readOwners");
+}
+
+/** @server */
+export async function readOwnersAsync(): Promise<Owner[]> {
+  return hooks.users ? await hooks.users() : [];
+}
+
+/**
+ * The id of the current user from the app's `currentUserId` hook, or null
+ * when it answers nobody or the app passed no hook.
+ *
+ * @server
+ * @redirect to=readCurrentUserIdAsync
+ */
+export function readCurrentUserId(): string | null {
+  throw redirected("readCurrentUserId");
+}
+
+/** @server */
+export async function readCurrentUserIdAsync(): Promise<string | null> {
+  return hooks.currentUserId ? ((await hooks.currentUserId()) ?? null) : null;
+}
+
+/**
+ * Reports a lead to the app's `onLead` hook and waits for it. The caller is
+ * inside a db.tx(), so a throw in the hook rolls the lead back. Returns the
+ * lead.
+ *
+ * @server
+ * @redirect to=reportLeadAsync
+ */
+export function reportLead(lead: Lead): Lead {
+  throw redirected("reportLead");
+}
+
+/** @server */
+export async function reportLeadAsync(lead: Lead): Promise<Lead> {
+  if (hooks.onLead) {
+    await hooks.onLead(lead);
+  }
+
+  return lead;
 }

@@ -21,6 +21,17 @@ exception
 end;
 $$;
 
+-- Where a client is in its life with the business. lead is a company that
+-- asked or was found, prospect is one the business is selling to, customer
+-- is one that buys, and former is one that stopped.
+do $$
+begin
+  create type workClients.clientLifecycle as enum ('lead', 'prospect', 'customer', 'former');
+exception
+  when duplicate_object then null;
+end;
+$$;
+
 create or replace function workClients.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -62,6 +73,18 @@ create table if not exists workClients.clients (
   -- sign-in.
   userId uuid,
 
+  -- A client the business added by hand is one it works for, so the default
+  -- is customer.
+  lifecycle workClients.clientLifecycle not null default 'customer',
+
+  -- An identity.users.id of the person at the business who looks after the
+  -- client. It is another package's row, so it has no foreign key. Null for
+  -- a client nobody owns.
+  ownerUserId uuid,
+
+  -- What the business wrote down about the client. Null when nothing.
+  note text check (note <> ''),
+
   constraint clientsDefaultRate check (defaultRateCents >= 0),
   constraint clientsPaymentTerms check (paymentTermsDays between 0 and 365)
 );
@@ -70,6 +93,10 @@ create table if not exists workClients.clients (
 create unique index if not exists clientsName on workClients.clients (lower(name));
 
 create index if not exists clientsStatus on workClients.clients (status);
+
+create index if not exists clientsLifecycle on workClients.clients (lifecycle);
+
+create index if not exists clientsOwnerUserId on workClients.clients (ownerUserId);
 
 -- A user signs in as one client at most.
 create unique index if not exists clientsUserId on workClients.clients (userId)
@@ -96,6 +123,13 @@ create table if not exists workClients.contacts (
 );
 
 create index if not exists contactsClientId on workClients.contacts (clientId);
+
+-- The order the list of every contact is read in.
+create index if not exists contactsName on workClients.contacts (lower(name), id);
+
+-- An import and a new lead look a person up by email, whatever its capitals.
+create index if not exists contactsEmail on workClients.contacts (lower(email))
+  where email is not null;
 
 -- A client has one primary contact at most.
 create unique index if not exists contactsPrimary on workClients.contacts (clientId)
