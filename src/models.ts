@@ -245,10 +245,11 @@ export interface Client {
 /**
  * A client to add, or with an id, the new values of the client that has it.
  * Text is trimmed, and text left out or empty is stored as null.
- * defaultRateCents, paymentTermsDays, userId, lifecycle, ownerUserId and
- * note left out keep what the client has, and a new client gets a rate of
- * 0, 30 days, no user, the customer lifecycle, no owner and no note. A
- * userId or an ownerUserId of null removes it.
+ * defaultRateCents, paymentTermsDays, lifecycle, ownerUserId and note left
+ * out keep what the client has, and a new client gets a rate of 0, 30 days,
+ * no user, the customer lifecycle, no owner and no note. An ownerUserId of
+ * null removes the owner. The user a client signs in as is not among the
+ * values: the server function linkUser() sets it.
  */
 export interface NewClient {
   id?: string;
@@ -262,7 +263,6 @@ export interface NewClient {
   country?: string | null;
   defaultRateCents?: number;
   paymentTermsDays?: number;
-  userId?: string | null;
   lifecycle?: ClientLifecycle;
   ownerUserId?: string | null;
   note?: string | null;

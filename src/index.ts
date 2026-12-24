@@ -13,6 +13,7 @@ export {
   findClient,
   findClientByUserId,
   findContact,
+  linkUser,
   listClients,
   listClientsPage,
   listContacts,

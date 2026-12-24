@@ -160,7 +160,7 @@ asks the `authorize` hook for the action named.
 
 | Function | Result | Access |
 |---|---|---|
-| `saveClient(input: NewClient): Client` | `@rpc`, Manage. Adds a client, or with `input.id`, changes that client. A `NewClient` is `{ name: "North Mill" }` with the optional `id`, `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country`, `defaultRateCents`, `paymentTermsDays`, `userId`, `lifecycle`, `ownerUserId` and `note`. Throws a `ValidationError` with a message for each wrong field. | checks access itself |
+| `saveClient(input: NewClient): Client` | `@rpc`, Manage. Adds a client, or with `input.id`, changes that client. A `NewClient` is `{ name: "North Mill" }` with the optional `id`, `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country`, `defaultRateCents`, `paymentTermsDays`, `lifecycle`, `ownerUserId` and `note`. It takes those fields and no other from the browser. Throws a `ValidationError` with a message for each wrong field. | checks access itself |
 | `archiveClient(id)`, `restoreClient(id): Client` | `@rpc`, Manage. Sets the client's status to `archived` or `active`. The package has no function that deletes a client. | checks access itself |
 | `setLifecycle(id, lifecycle: ClientLifecycle): Client` | `@rpc`, Manage. | checks access itself |
 | `setOwner(id, ownerUserId: string \| null): Client` | `@rpc`, Manage. The owner is the id of one of the app's users. | checks access itself |
@@ -176,7 +176,8 @@ asks the `authorize` hook for the action named.
 | `listClientsPage(filter, limit, offset): { clients: Client[]; total: number }` | One page of the clients by name. `filter` is `{ status?, lifecycle?, query?, ownerUserId?, unowned? }`. | the caller authorizes |
 | `listContactsPage(filter, limit, offset): { contacts: ContactRow[]; total: number }` | One page of the contacts of clients that are not archived, by name, each with `clientName`, `clientLifecycle` and `ownerUserId`. `filter` is `{ query?, ownerUserId?, unowned? }`. | the caller authorizes |
 | `findClient(id): Client`, `findContact(id): Contact` | Throws a `NotFoundError` when no row has the id. | the caller authorizes |
-| `findClientByUserId(userId: string): Client \| null` | The client the user signs in as. The app creates the user and saves its id as the client's `userId`. | the caller authorizes |
+| `findClientByUserId(userId: string): Client \| null` | The client the user signs in as. | the caller authorizes |
+| `linkUser(clientId: string, userId: string \| null): Client` | Sets the user a client signs in as, or with `null` removes it. The app creates the user and calls it from server code, such as the code that invites a client's person. Throws a `ValidationError` for a user another client signs in as. Calls `onSaved`. | the caller authorizes |
 | `listContacts(clientId: string): Contact[]` | The primary contact first, then by name. | the caller authorizes |
 | `clientsByIds(ids: string[]): ClientSummary[]` | `{ id, name, city, region, status, lifecycle, ownerUserId }` for each id, in one query. | the caller authorizes |
 | `contactsByIds(ids: string[]): ContactSummary[]` | `{ id, name, title, email, phone, clientId, clientName }` for each id, in one query. | the caller authorizes |

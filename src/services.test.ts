@@ -8,6 +8,7 @@ import {
   deleteContact,
   findClient,
   findClientByUserId,
+  linkUser,
   listClients,
   listContacts,
   restoreClient,
@@ -89,7 +90,9 @@ test("services", () => {
   test("saveClient with an id changes that client and keeps the terms and user left out", () => {
     allow();
 
-    const added = saveClient({ ...NORTHWIND, userId: USER_ID });
+    const added = saveClient(NORTHWIND);
+
+    linkUser(added.id, USER_ID);
 
     const changed = saveClient({
       id: added.id,
@@ -105,8 +108,39 @@ test("services", () => {
     equal(changed.userId, USER_ID);
     equal(listClients().length, 1);
 
-    equal(saveClient({ ...NORTHWIND, id: added.id, userId: null }).userId, null);
-    equal(saveClient({ ...NORTHWIND, id: added.id, userId: OTHER_USER_ID }).userId, OTHER_USER_ID);
+  });
+
+  test("saveClient takes no userId from the browser: the user a client signs in as stays as it is", () => {
+    allow();
+
+    const added = saveClient({ ...NORTHWIND, userId: USER_ID } as NewClient);
+
+    equal(added.userId, null, "a new client is given no user");
+    linkUser(added.id, USER_ID);
+
+    const rebound = saveClient({ ...NORTHWIND, id: added.id, userId: OTHER_USER_ID } as NewClient);
+    const unbound = saveClient({ ...NORTHWIND, id: added.id, userId: null } as NewClient);
+
+    equal(rebound.userId, USER_ID);
+    equal(unbound.userId, USER_ID);
+    equal(findClientByUserId(USER_ID)?.id, added.id);
+    equal(findClientByUserId(OTHER_USER_ID), null);
+  });
+
+  test("linkUser sets the user a client signs in as, removes it with null, and reports the client to onSaved", () => {
+    const saved: (string | null)[] = [];
+
+    allow((client) => {
+      saved.push(client.userId);
+    });
+
+    const added = saveClient(NORTHWIND);
+
+    equal(linkUser(added.id, USER_ID).userId, USER_ID);
+    equal(linkUser(added.id, OTHER_USER_ID).userId, OTHER_USER_ID);
+    equal(linkUser(added.id, null).userId, null);
+    equal(saved, [null, USER_ID, OTHER_USER_ID, null]);
+    assert(throws(() => linkUser(NO_ID, USER_ID)) instanceof NotFoundError);
   });
 
   test("saveClient refuses a missing name and a name another client has", () => {
@@ -165,20 +199,16 @@ test("services", () => {
     equal(Object.keys((err as ValidationError).errors ?? {}).sort(), ["billingEmail", "defaultRateCents", "name"]);
   });
 
-  test("saveClient refuses a user another client signs in as", () => {
+  test("linkUser refuses a user another client signs in as", () => {
     allow();
 
-    saveClient({ ...NORTHWIND, userId: USER_ID });
+    linkUser(saveClient(NORTHWIND).id, USER_ID);
 
-    equal(
-      messagesFor(() => saveClient({ name: "Alder Dental", defaultRateCents: 0, userId: USER_ID }), "userId"),
-      ["Another client signs in as this user."],
-    );
+    const other = saveClient({ name: "Alder Dental", defaultRateCents: 0 });
 
-    equal(
-      messagesFor(() => saveClient({ name: "Alder Dental", defaultRateCents: 0, userId: "ana" }), "userId"),
-      ["userId must be the user's id, a UUID."],
-    );
+    equal(messagesFor(() => linkUser(other.id, USER_ID), "userId"), ["Another client signs in as this user."]);
+    equal(messagesFor(() => linkUser(other.id, "ana"), "userId"), ["userId must be the user's id, a UUID."]);
+    equal(findClient(other.id).userId, null);
   });
 
   test("saveClient with an id no client has throws a not-found error", () => {
@@ -295,7 +325,7 @@ test("services", () => {
   test("findClientByUserId finds the client a user signs in as, or null", () => {
     allow();
 
-    const client = saveClient({ ...NORTHWIND, userId: USER_ID });
+    const client = linkUser(saveClient(NORTHWIND).id, USER_ID);
 
     equal(findClientByUserId(USER_ID)?.id, client.id);
     equal(findClientByUserId(OTHER_USER_ID), null);

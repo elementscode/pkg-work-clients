@@ -86,6 +86,7 @@ function exportsOf(clientId: string, contactId: string): Record<string, { kind: 
     listContacts: { kind: "server" },
     listContactsPage: { kind: "server" },
     markCustomer: { kind: "server" },
+    linkUser: { kind: "server" },
   };
 }
 

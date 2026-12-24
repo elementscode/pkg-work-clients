@@ -364,7 +364,6 @@ function cleanClient(input: NewClient): NewClient {
     country: textOrNull(input.country),
     defaultRateCents: input.defaultRateCents ?? undefined,
     paymentTermsDays: input.paymentTermsDays ?? undefined,
-    userId: input.userId === undefined ? undefined : input.userId || null,
     lifecycle: input.lifecycle ?? undefined,
     ownerUserId: input.ownerUserId === undefined ? undefined : input.ownerUserId || null,
     note: input.note === undefined ? undefined : textOrNull(input.note),
@@ -423,14 +422,6 @@ function checkClient(client: NewClient): void {
       errors.add("paymentTermsDays", "Enter the days a client has to pay, from 0 to 365.");
     }
 
-    if (client.userId && !isId(client.userId)) {
-      errors.add("userId", "userId must be the user's id, a UUID.");
-    }
-
-    if (client.userId && !errors.has("userId") && userTaken(client.userId, client.id)) {
-      errors.add("userId", "Another client signs in as this user.");
-    }
-
     if (client.lifecycle !== undefined && !CLIENT_LIFECYCLES.includes(client.lifecycle)) {
       errors.add("lifecycle", "lifecycle must be lead, prospect, customer or former.");
     }
@@ -456,8 +447,6 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
 
   const rate = client.defaultRateCents ?? null;
   const terms = client.paymentTermsDays ?? null;
-  const keepsUser = client.userId === undefined;
-  const userId = client.userId ?? null;
   const lifecycle = client.lifecycle ?? null;
   const keepsOwner = client.ownerUserId === undefined;
   const ownerUserId = client.ownerUserId ?? null;
@@ -479,7 +468,6 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
           country = ${client.country},
           defaultRateCents = coalesce(${rate}::bigint, defaultRateCents),
           paymentTermsDays = coalesce(${terms}::int, paymentTermsDays),
-          userId = case when ${keepsUser}::boolean then userId else ${userId}::uuid end,
           lifecycle = coalesce(${lifecycle}::text, lifecycle),
           ownerUserId = case when ${keepsOwner}::boolean then ownerUserId else ${ownerUserId}::uuid end,
           note = case when ${keepsNote}::boolean then note else ${note}::text end
@@ -507,7 +495,6 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
         country,
         defaultRateCents,
         paymentTermsDays,
-        userId,
         lifecycle,
         ownerUserId,
         note
@@ -523,7 +510,6 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
         ${client.country},
         coalesce(${rate}::bigint, 0),
         coalesce(${terms}::int, 30),
-        ${userId}::uuid,
         coalesce(${lifecycle}::text, 'customer'),
         ${ownerUserId}::uuid,
         ${note}::text
@@ -560,7 +546,61 @@ export function saveClient(input: NewClient): Client {
     authorize(WorkClientsAction.Manage, { ...stored, ownerUserId: owner || null });
   }
 
-  return storeClient(input);
+  // Only the fields named here are taken from the browser. The user a
+  // client signs in as is not one of them: linkUser() sets it on the server.
+  const sent = input ?? ({} as NewClient);
+
+  return storeClient({
+    id: sent.id,
+    name: sent.name,
+    billingEmail: sent.billingEmail,
+    addressLine1: sent.addressLine1,
+    addressLine2: sent.addressLine2,
+    city: sent.city,
+    region: sent.region,
+    postalCode: sent.postalCode,
+    country: sent.country,
+    defaultRateCents: sent.defaultRateCents,
+    paymentTermsDays: sent.paymentTermsDays,
+    lifecycle: sent.lifecycle,
+    ownerUserId: sent.ownerUserId,
+    note: sent.note,
+  });
+}
+
+/**
+ * Sets the user a client signs in as, by the id of the app's user, or with
+ * null removes it. Only server code calls it, such as the app's code that
+ * invites a client's person: no function a browser calls takes a userId.
+ * Throws a ValidationError for an id that is not a UUID and for a user
+ * another client signs in as, and a NotFoundError for an unknown client.
+ * Calls the app's onSaved hook in the same database transaction and returns
+ * the client. It does not ask the authorize hook.
+ *
+ * @server
+ */
+export function linkUser(clientId: string, userId: string | null): Client {
+  findClient(clientId);
+
+  const linked = { userId: userId || null };
+
+  validate(linked, (linked, errors) => {
+    if (linked.userId !== null && !isId(linked.userId)) {
+      errors.add("userId", "userId must be the user's id, a UUID.");
+    } else if (linked.userId !== null && userTaken(linked.userId, clientId)) {
+      errors.add("userId", "Another client signs in as this user.");
+    }
+  });
+
+  return db.tx(() => {
+    db.query`
+      update workClients.clients
+      set userId = ${linked.userId}::uuid
+      where id = ${clientId}
+    `;
+
+    return reportSaved(findClient(clientId));
+  });
 }
 
 /**
