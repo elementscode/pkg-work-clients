@@ -51,21 +51,23 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/clients/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { ClientsData } from "@elements/work-clients/pages/clients";
 import { Clients } from "@elements/work-clients/pages/clients/template";
 
 <html lang="en" (data: ClientsData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
+  <head><title>{data.title}</title></head>
   <body>
     <Clients {data} links={{ client: (id) => `/clients/${id}` }} />
   </body>
 </html>
 ```
 
-The client page is the same two files with `client` as the folder,
+```css app/pages/clients/style.css
+@import "#app/shared/styles/page.css";
+```
+
+The client page is the same three files with `client` as the folder,
 `ClientData`, and `<Client {data} links={{ clients: "/clients" }} />`.
 
 ### Menu
