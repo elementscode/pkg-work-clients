@@ -1,4 +1,4 @@
-import { File, ValidationError, test, assert, equal, throws, db } from "@elements/app";
+import { File, ForbiddenError, ValidationError, test, assert, equal, throws, db } from "@elements/app";
 import { configure } from "./test-user";
 import { exportClients, exportContacts } from "./export";
 import { importFile, matchFields, parseCsv, previewImport } from "./import";
@@ -10,6 +10,7 @@ import {
   ImportProblemReason,
   ImportRequest,
   importProblemText,
+  WorkClientsAction,
   CLIENT_WORDS,
   COMPANY_WORDS,
 } from "./models";
@@ -233,6 +234,102 @@ test("import", () => {
 
     throws(() => importFile(csv(LIST), BY_HEADINGS));
     equal(stored(), { clients: 0, contacts: 0 });
+  });
+
+  test("an import that adds a person to a client the person importing may not manage is refused and writes nothing", () => {
+    allow();
+
+    const theirs = saveClient({ name: "Import Theirs Co", ownerUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+    const before = stored();
+    const asked: (string | null)[] = [];
+
+    // A person who may import, and may manage only a client with no owner.
+    configure({}, {
+      authorize: (action, about) => {
+        if (action !== WorkClientsAction.Manage) {
+          return true;
+        }
+
+        asked.push(about.client?.name ?? null);
+
+        return about.client !== null && about.client.ownerUserId === null;
+      },
+    });
+
+    const file = [
+      "Company,Name,Email",
+      "Import Fresh Co,Ana Ruiz,ana@import-fresh.example",
+      "Import Theirs Co,Mal Intent,mal@import-theirs.example",
+      "import theirs co,Mel Intent,mel@import-theirs.example",
+    ].join("\n");
+
+    assert(throws(() => importFile(csv(file), BY_HEADINGS)) instanceof ForbiddenError, "the import is refused");
+    equal(asked, ["Import Theirs Co"], "the hook is asked once about the stored client");
+    equal(stored(), before);
+    equal(listContacts(theirs.id), []);
+
+    // A file that only names the client, and adds nobody to it, is imported.
+    asked.length = 0;
+
+    const fine = importFile(csv("Company,Name,Email\nImport Theirs Co,,\nImport Fresh Co,Ana Ruiz,ana@import-fresh.example"), BY_HEADINGS);
+
+    equal(asked, []);
+    equal(fine.counts.clientsAdded, 1);
+    equal(fine.counts.clientsFound, 1);
+    equal(listContacts(theirs.id), []);
+  });
+
+  test("a heading and a cell named __proto__ or constructor are text like any other", () => {
+    allow();
+
+    const file = [
+      "Company,__proto__,constructor,Name,Email",
+      "Import __proto__,polluted,toString,constructor,proto@import-proto.example",
+      "constructor,x,y,__proto__,ctor@import-proto.example",
+    ].join("\n");
+
+    const preview = previewImport(csv(file), BY_HEADINGS);
+
+    equal(preview.columns.map((column) => column.field), [
+      ImportField.ClientName,
+      null,
+      null,
+      ImportField.ContactName,
+      ImportField.ContactEmail,
+    ]);
+
+    equal(preview.counts.clientsAdded, 2);
+    equal(preview.counts.contactsAdded, 2);
+    equal(importFile(csv(file), BY_HEADINGS).counts.clientsAdded, 2);
+    equal(({} as Record<string, unknown>).polluted, undefined);
+
+    db.query`
+      delete from workClients.clients
+      where name = 'constructor'
+    `;
+  });
+
+  test("a file's name is never a path: a name with ../ and an absolute name import the same rows", () => {
+    allow();
+
+    const text = "Company\nImport Named Co\n";
+
+    equal(previewImport(csv(text, "../../x"), BY_HEADINGS).counts.clientsAdded, 1);
+    equal(previewImport(csv(text, "/etc/passwd"), BY_HEADINGS).counts.clientsAdded, 1);
+    equal(importFile(csv(text, "../../x"), BY_HEADINGS).counts.clientsAdded, 1);
+    equal(stored().clients, 1);
+  });
+
+  test("a file of the largest size made of spaces and quotes is read in the time of any other file", () => {
+    allow();
+
+    const half = Math.floor((IMPORT_MAX_BYTES - 20) / 2);
+    const hostile = `Company\n${" ".repeat(half)}a${'"'.repeat(half)}\n`;
+    const started = Date.now();
+    const preview = previewImport(csv(hostile), BY_HEADINGS);
+
+    equal(preview.counts.rows, 1);
+    assert(Date.now() - started < 3000, `the file took ${Date.now() - started} ms`);
   });
 
   test("a file that is too large, is not text or has no rows is refused with a sentence", () => {

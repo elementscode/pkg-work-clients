@@ -190,8 +190,15 @@ An import takes a file of 2 MB at most and refuses a larger one with a
 sentence. The file's first row is its headings, and its fields are separated
 by commas, semicolons or tabs. Each row is one client and, when the row names
 a person, one contact. A client the app has keeps its values and gets the
-file's new people. A row with no client name, an email with no @, or a status
-that is not a lifecycle is left out and returned in `problems`.
+file's new people, and `importFile` asks `authorize` for `Manage` about each
+such client. A row with no client name, an email that is not one address, or
+a status that is not a lifecycle is left out and returned in `problems`.
+
+An email, in a form, a lead or a file, is one address of 254 characters at
+most: one `@`, a dot after it, and no space, comma, semicolon, colon,
+bracket, quote or control character. In an exported file a cell that, after
+its leading spaces, starts with `=`, `+`, `-`, `@`, a tab or a carriage
+return has a `'` in front of it.
 
 `@elements/work-clients/models` exports the types, the enums, `CLIENT_WORDS`,
 `COMPANY_WORDS` and functions that also run in the browser: `addressLines`,

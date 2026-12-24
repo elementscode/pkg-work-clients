@@ -1,4 +1,5 @@
 import { NotFoundError, Sql, db, sql, validate } from "@elements/app";
+import { isEmailAddress } from "./address";
 import {
   allowed,
   authorize,
@@ -31,17 +32,9 @@ import {
    so it never reaches the database as a malformed id. */
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/* Text before an @, text after it, and a dot in the text after it. */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /** Whether a text has the shape of a row id. */
 export function isId(value: unknown): value is string {
   return typeof value === "string" && ID.test(value);
-}
-
-/** Whether a text has the shape of an email address. */
-export function isEmail(value: string): boolean {
-  return EMAIL.test(value);
 }
 
 /** The ids of a list that have the shape of a row id, each once. */
@@ -407,7 +400,7 @@ function checkClient(client: NewClient): void {
       errors.add("name", "This name is already in the list.");
     }
 
-    if (client.billingEmail && !isEmail(client.billingEmail)) {
+    if (client.billingEmail && !isEmailAddress(client.billingEmail)) {
       errors.add("billingEmail", "Enter an email address, such as billing@example.com.");
     }
 
@@ -931,7 +924,7 @@ function checkContact(contact: NewContact): void {
       errors.add("name", "Enter a name.");
     }
 
-    if (contact.email && !isEmail(contact.email)) {
+    if (contact.email && !isEmailAddress(contact.email)) {
       errors.add("email", "Enter an email address, such as ana@example.com.");
     }
   });

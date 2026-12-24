@@ -1,13 +1,12 @@
 import { db, validate } from "@elements/app";
 import { authorize, reportLead } from "./configure";
 import { Client, ClientLifecycle, ClientStatus, Contact, Lead, LeadMatch, NewLead, WorkClientsAction } from "./models";
-import { findClient, findContact, isEmail, storeClient, storeContact } from "./services";
+import { isEmailAddress } from "./address";
+import { findClient, findContact, storeClient, storeContact } from "./services";
 
 /* The longest text createLead() takes for each field. A public form is
    open to anyone, so no field is stored without a limit. */
 const NAME_LENGTH = 200;
-
-const EMAIL_LENGTH = 320;
 
 const NOTE_LENGTH = 5000;
 
@@ -29,7 +28,7 @@ function checkLead(lead: Required<NewLead>): void {
       errors.add("name", `Enter a name of ${NAME_LENGTH} characters or fewer.`);
     }
 
-    if (lead.email.length > EMAIL_LENGTH || !isEmail(lead.email)) {
+    if (!isEmailAddress(lead.email)) {
       errors.add("email", "Enter an email address, such as ana@example.com.");
     }
 

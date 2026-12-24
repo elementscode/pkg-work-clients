@@ -15,7 +15,8 @@ import {
   ImportResult,
   WorkClientsAction,
 } from "./models";
-import { isEmail, reportAdded } from "./services";
+import { isEmailAddress } from "./address";
+import { reportAdded, storedClient } from "./services";
 
 /* How many rows of the file a preview holds, and how many problems. */
 const PREVIEW_ROWS = 5;
@@ -82,9 +83,14 @@ export function parseCsv(given: string): string[][] {
   let field = "";
   let quoted = false;
 
+  // Whether the field so far is only spaces. It is kept as the field grows,
+  // so a quote is decided on without reading the field again.
+  let blank = true;
+
   const endField = (): void => {
     record.push(field.trim());
     field = "";
+    blank = true;
   };
 
   const endRecord = (): void => {
@@ -106,12 +112,16 @@ export function parseCsv(given: string): string[][] {
         at++;
       } else if (character === '"') {
         quoted = false;
+
+        // The field is what the quotes held, read once here.
+        blank = field.trim() === "";
       } else {
         field += character;
       }
-    } else if (character === '"' && field.trim() === "") {
+    } else if (character === '"' && blank) {
       field = "";
       quoted = true;
+      blank = false;
     } else if (character === delimiter) {
       endField();
     } else if (character === "\r" || character === "\n") {
@@ -122,6 +132,7 @@ export function parseCsv(given: string): string[][] {
       endRecord();
     } else {
       field += character;
+      blank = blank && character.trim() === "";
     }
   }
 
@@ -347,7 +358,7 @@ function problemOf(read: ReadRow): ImportProblem | null {
 
   const billingEmail = values[ImportField.BillingEmail] ?? "";
 
-  if (billingEmail !== "" && !isEmail(billingEmail)) {
+  if (billingEmail !== "" && !isEmailAddress(billingEmail)) {
     return problem(ImportProblemReason.BadEmail, billingEmail);
   }
 
@@ -359,7 +370,7 @@ function problemOf(read: ReadRow): ImportProblem | null {
 
   const email = values[ImportField.ContactEmail] ?? "";
 
-  if (email !== "" && !isEmail(email)) {
+  if (email !== "" && !isEmailAddress(email)) {
     return problem(ImportProblemReason.BadEmail, email);
   }
 
@@ -699,6 +710,21 @@ export function importFile(file: File, request: ImportRequest): ImportResult {
 
     if (!plan.ready) {
       throw refusal("Match one column to the name before importing.");
+    }
+
+    // A person the file adds to a client the business already has changes
+    // that client, so the hook is asked for Manage about each such client,
+    // read from the database. One refusal stops the import and nothing is
+    // written.
+    const joined = new Set<string>();
+
+    for (const contact of plan.contacts) {
+      const id = plan.existing.get(contact.clientKey);
+
+      if (id !== undefined && !joined.has(id)) {
+        joined.add(id);
+        authorize(WorkClientsAction.Manage, storedClient(id));
+      }
     }
 
     const added = insertClients(plan.clients);

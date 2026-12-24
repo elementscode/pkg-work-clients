@@ -10,13 +10,15 @@ import {
 } from "./services";
 
 /* A text as one field of a CSV file: in quotes, a quote in it doubled, and
-   empty for null. A text that starts with =, +, - or @ gets a ' in front,
-   so a spreadsheet shows it and does not run it as a formula. */
+   empty for null. A text that, after its leading spaces, starts with =, +,
+   -, @, a tab or a carriage return gets a ' in front, so a spreadsheet
+   shows it and does not run it as a formula. */
 function csvText(text: Sql): Sql {
   return sql`
     '"' || replace(
       case
-        when coalesce(${text}, '') ~ '^[=+@-]' then '''' || ${text}
+        when left(ltrim(coalesce(${text}, ''), ' '), 1) = any(array['=', '+', '-', '@', chr(9), chr(13)])
+          then '''' || ${text}
         else coalesce(${text}, '')
       end,
       '"',
