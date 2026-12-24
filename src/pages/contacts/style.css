@@ -7,6 +7,39 @@
     scroll-margin-block-start: var(--space-4);
   }
 
+  /* Each column has a set share of the width, so a long email address
+     never widens the table past its frame. Below its least width the table
+     scrolls sideways in its frame. */
+  .work-clients-contacts-table table {
+    table-layout: fixed;
+    inline-size: 100%;
+    min-inline-size: 52rem;
+  }
+
+  .work-clients-contacts-table th:nth-child(1) {
+    inline-size: 16%;
+  }
+
+  .work-clients-contacts-table th:nth-child(2) {
+    inline-size: 18%;
+  }
+
+  .work-clients-contacts-table th:nth-child(3) {
+    inline-size: 12%;
+  }
+
+  .work-clients-contacts-table th:nth-child(4) {
+    inline-size: 25%;
+  }
+
+  .work-clients-contacts-table th:nth-child(5) {
+    inline-size: 14%;
+  }
+
+  .work-clients-contacts-table th:nth-child(6) {
+    inline-size: 15%;
+  }
+
   /* An email address has no space to wrap at, so it breaks where it must. */
   .work-clients-contacts-table td {
     overflow-wrap: anywhere;

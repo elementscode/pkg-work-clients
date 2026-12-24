@@ -19,6 +19,10 @@
     font-size: var(--text-sm);
   }
 
+  .work-clients-import-done {
+    margin: 0;
+  }
+
   /* The links under the result, clear of its sentence. */
   .work-clients-import-after {
     margin-block-start: var(--space-3);

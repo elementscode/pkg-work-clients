@@ -72,6 +72,13 @@ interface ProblemView {
   text: string;
 }
 
+/* The words of the upload control, for the one file it takes. */
+const UPLOAD_WORDS = {
+  dropzone: "Drop a CSV file here or press to browse",
+  dropzoneTitle: "Drag and drop a CSV file here",
+  trigger: "Browse",
+};
+
 function megabytes(bytes: number): string {
   return `${Math.round(bytes / 100_000) / 10} MB`;
 }
@@ -273,6 +280,7 @@ function run(state: ImportState): void {
             maxFiles={1}
             maxFileSize={data.maxBytes}
             preview={false}
+            translations={UPLOAD_WORDS}
             aria-label="CSV file"
             onFileAccept={(details) => onAccept(state, details.files)}
             onFileReject={(details) => onReject(state, data, details.files)}
@@ -285,8 +293,8 @@ function run(state: ImportState): void {
             variant="success"
             role="status"
             title="Import finished"
-            description={resultText(state.result!.counts, data.words)}
           >
+            <p class="work-clients-import-done">{resultText(state.result!.counts, data.words)}</p>
             <div class="cluster is-sm work-clients-import-after">
               <ButtonLink size="sm" href={links.clients}>{`View ${data.words.clients}`}</ButtonLink>
               <ButtonLink e:if={links.contacts !== null} size="sm" href={links.contacts ?? ""}>

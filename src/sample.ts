@@ -366,17 +366,37 @@ function mix(index: number, salt: number): number {
 }
 
 /* The name of the company at a place in the list. Past the end of the list
-   a name is used again with a number after it. */
+   a name is used again as a branch in another city, "Ashby Print Shop of
+   Salem", and past every city with a number as well. */
 function companyName(index: number): string {
-  const name = COMPANY_NAMES[index % COMPANY_NAMES.length];
+  const at = index % COMPANY_NAMES.length;
   const round = Math.floor(index / COMPANY_NAMES.length);
 
-  return round === 0 ? name : `${name} ${round + 1}`;
+  if (round === 0) {
+    return COMPANY_NAMES[at];
+  }
+
+  const again = Math.floor(round / PLACES.length);
+
+  return `${COMPANY_NAMES[at]} of ${placeOf(index)[0]}${again === 0 ? "" : ` ${again + 1}`}`;
 }
 
-/* A name as the part of an email address after the @. */
+/* Where the company at a place in the list is. A name used again is in a
+   different city each time. */
+function placeOf(index: number): string[] {
+  const round = Math.floor(index / COMPANY_NAMES.length);
+
+  return PLACES[((index % COMPANY_NAMES.length) + round * 7) % PLACES.length];
+}
+
+/* The part of an email address after the @ for a company: its first word,
+   and its second when the first is short. "Alder & Finch Dental" is
+   alderfinch.example. */
 function domainOf(name: string): string {
-  return `${name.toLowerCase().replace(/[^a-z0-9]+/g, "")}.example`;
+  const words = name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const first = words[0] ?? "company";
+
+  return `${first.length < 7 ? first + (words[1] ?? "") : first}.example`;
 }
 
 /* How many days before today the company at a place in the list was added.
@@ -429,7 +449,7 @@ function namesTaken(names: string[]): Set<string> {
    picks the name. */
 function addPeople(clientId: string, company: string, index: number, person: number, at: Date, today: Date): number {
   const count = 1 + (mix(index, 3) % 4);
-  const place = PLACES[index % PLACES.length];
+  const place = placeOf(index);
 
   for (let each = 0; each < count; each++) {
     const k = person + each;
@@ -484,10 +504,16 @@ export function sample(options: SampleOptions = {}): SampleCounts {
   return db.tx(() => {
     const taken = namesTaken(names);
     let person = 0;
+    let formers = 0;
 
     for (let index = 0; index < count; index++) {
       const name = names[index];
       const people = 1 + (mix(index, 3) % 4);
+      const lifecycle = lifecycleOf(index, count);
+
+      // Every second customer that left is archived, the first of them
+      // included, as a business does once its books for one are closed.
+      const archived = lifecycle === ClientLifecycle.Former && formers++ % 2 === 0;
 
       if (taken.has(name.toLowerCase())) {
         person += people;
@@ -495,9 +521,8 @@ export function sample(options: SampleOptions = {}): SampleCounts {
         continue;
       }
 
-      const place = PLACES[index % PLACES.length];
-      const lifecycle = lifecycleOf(index, count);
-      const hours = 8 + (mix(index, 9) % 5);
+      const place = placeOf(index);
+      const hours = 8 + (mix(index, 9) % 4);
       const at = new Date(today.getTime() - ageDays(index, count, spanDays) * DAY_MS);
       const buys = lifecycle === ClientLifecycle.Customer || lifecycle === ClientLifecycle.Former;
 
@@ -526,9 +551,7 @@ export function sample(options: SampleOptions = {}): SampleCounts {
       counts.people += addPeople(client.id, name, index, person, at, today);
       person += people;
 
-      // A customer that left long ago is archived, as a business does once
-      // its books for that customer are closed.
-      if (lifecycle === ClientLifecycle.Former && mix(index, 20) % 2 === 0) {
+      if (archived) {
         setStatus(client.id, ClientStatus.Archived);
       }
     }

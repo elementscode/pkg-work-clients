@@ -1,0 +1,195 @@
+/**
+ * These tests commit for real, because they run two transactions at once
+ * on two connections: inside a test's own transaction there is one
+ * connection, and the two calls would run one after the other. Each test
+ * uses names of its own and removes what it wrote.
+ *
+ * @test tx=false
+ */
+import { File, test, assert, equal, db } from "@elements/app";
+import { configure } from "./configure";
+import { importFile } from "./import";
+import { createLead } from "./leads";
+import { ClientLifecycle, ImportResult, Lead } from "./models";
+import { findClient, listContacts, markCustomer, saveClient, setLifecycle, setOwner } from "./services";
+
+const ADA = "abababab-abab-4bab-8bab-abababababab";
+
+/* What one call came to: what it returned, or the error it threw. */
+interface Outcome<T> {
+  value: T | null;
+  error: unknown;
+}
+
+/* One call as a promise that keeps its error. It is marked async, so the
+   build does not wait for it at the call and two of them run at once. */
+async function attempt<T>(run: () => T | Promise<T>): Promise<Outcome<T>> {
+  try {
+    return { value: await run(), error: null };
+  } catch (error) {
+    return { value: null, error };
+  }
+}
+
+/* A name no other run of these tests has used. */
+function unique(name: string): string {
+  return `${name} ${crypto.randomUUID().slice(0, 8)}`;
+}
+
+/* Removes the clients whose names start with a text, and their contacts. */
+function cleanUp(prefix: string): void {
+  db.query`
+    delete from workClients.clients
+    where name like ${`${prefix}%`}
+  `;
+}
+
+function csv(text: string): File {
+  const data = new TextEncoder().encode(text);
+
+  return new File({ name: "race.csv", size: data.length, contentType: "text/csv", data, lastModified: new Date(0) });
+}
+
+test("two people on one client", () => {
+  test("a client marked a customer twice at once is written once and reported once", async () => {
+    const saved: string[] = [];
+
+    configure({}, {
+      authorize: () => true,
+      onSaved: (client) => {
+        saved.push(client.lifecycle);
+      },
+    });
+
+    try {
+      for (let round = 0; round < 5; round++) {
+        const client = saveClient({ name: unique("Race Won Co"), lifecycle: ClientLifecycle.Prospect });
+
+        saved.length = 0;
+
+        const outcomes = await Promise.all([
+          attempt(() => markCustomer(client.id)),
+          attempt(() => markCustomer(client.id)),
+          attempt(() => markCustomer(client.id)),
+        ]);
+
+        equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
+        equal(outcomes.filter((outcome) => outcome.value?.lifecycle === ClientLifecycle.Customer).length, 3);
+        equal(saved, [ClientLifecycle.Customer], "the hook is called for the one write");
+      }
+    } finally {
+      cleanUp("Race Won Co");
+    }
+  });
+
+  test("a lifecycle and an owner set at once both land", async () => {
+    configure({}, { authorize: () => true });
+
+    try {
+      for (let round = 0; round < 5; round++) {
+        const client = saveClient({ name: unique("Race Both Co"), lifecycle: ClientLifecycle.Lead });
+
+        const [stage, owner] = await Promise.all([
+          attempt(() => setLifecycle(client.id, ClientLifecycle.Former)),
+          attempt(() => setOwner(client.id, ADA)),
+        ]);
+
+        equal(stage.error, null);
+        equal(owner.error, null);
+
+        const stored = findClient(client.id);
+
+        equal(stored.lifecycle, ClientLifecycle.Former);
+        equal(stored.ownerUserId, ADA);
+      }
+    } finally {
+      cleanUp("Race Both Co");
+    }
+  });
+
+  test("a public form sent several times at once with one email adds one client and one contact", async () => {
+    configure({}, { authorize: () => true });
+
+    try {
+      const company = unique("Race Lead Co");
+      const email = `${crypto.randomUUID().slice(0, 8)}@race-lead.example`;
+
+      const outcomes = await Promise.all(
+        [0, 1, 2, 3].map((at) => {
+          return attempt<Lead>(() => createLead({ company, name: "Ana Ruiz", email: at % 2 === 0 ? email : email.toUpperCase() }));
+        }),
+      );
+
+      equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
+      equal(outcomes.filter((outcome) => outcome.value?.created).length, 1, "one call adds the lead");
+      equal(new Set(outcomes.map((outcome) => outcome.value?.contact.id)).size, 1, "every call returns the one contact");
+      equal(listContacts(outcomes[0].value?.client.id ?? "").length, 1);
+    } finally {
+      cleanUp("Race Lead Co");
+    }
+  });
+
+  test("two leads at once from one new company, with two emails, join one client", async () => {
+    configure({}, { authorize: () => true });
+
+    try {
+      const company = unique("Race Lead Co");
+      const tag = crypto.randomUUID().slice(0, 8);
+
+      const outcomes = await Promise.all([
+        attempt<Lead>(() => createLead({ company, name: "Ana Ruiz", email: `ana.${tag}@race-lead.example` })),
+        attempt<Lead>(() => createLead({ company, name: "Ben Okafor", email: `ben.${tag}@race-lead.example` })),
+      ]);
+
+      equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
+      equal(outcomes[0].value?.client.id, outcomes[1].value?.client.id, "both people are at the one client");
+
+      const contacts = listContacts(outcomes[0].value?.client.id ?? "");
+
+      equal(contacts.map((contact) => contact.name).sort(), ["Ana Ruiz", "Ben Okafor"]);
+      equal(contacts.filter((contact) => contact.isPrimary).length, 1, "one of them is the primary contact");
+    } finally {
+      cleanUp("Race Lead Co");
+    }
+  });
+
+  test("one file imported twice at once is written once", async () => {
+    configure({}, { authorize: () => true });
+
+    try {
+      const tag = crypto.randomUUID().slice(0, 8);
+
+      const file = (): File => {
+        return csv(
+          `Company,Name,Email\nRace Import Co ${tag} A,Ana Ruiz,ana.${tag}@race-import.example\n` +
+            `Race Import Co ${tag} B,Ben Okafor,ben.${tag}@race-import.example\n`,
+        );
+      };
+
+      const request = { fields: null, lifecycle: ClientLifecycle.Lead };
+
+      const outcomes = await Promise.all([
+        attempt<ImportResult>(() => importFile(file(), request)),
+        attempt<ImportResult>(() => importFile(file(), request)),
+      ]);
+
+      equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no import fails");
+
+      const added = outcomes.map((outcome) => outcome.value?.counts.clientsAdded ?? -1).sort();
+      const people = outcomes.map((outcome) => outcome.value?.counts.contactsAdded ?? -1).sort();
+
+      equal(added, [0, 2], "one import adds both clients and the other finds them");
+      equal(people, [0, 2], "and the same for the people");
+
+      const stored = db.query<{ count: number }>`
+        select count(*)::int as count
+        from workClients.clients
+        where name like ${`Race Import Co ${tag}%`}
+      `.firstOrThrow();
+
+      assert(stored.count === 2, `${stored.count} clients are stored`);
+    } finally {
+      cleanUp("Race Import Co");
+    }
+  });
+});

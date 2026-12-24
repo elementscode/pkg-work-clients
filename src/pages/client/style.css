@@ -22,23 +22,24 @@
   }
 
   .work-clients-client-contacts th:nth-child(1) {
-    inline-size: 26%;
+    inline-size: 22%;
   }
 
   .work-clients-client-contacts th:nth-child(2) {
-    inline-size: 18%;
+    inline-size: 15%;
   }
 
   .work-clients-client-contacts th:nth-child(3) {
-    inline-size: 26%;
+    inline-size: 29%;
   }
 
   .work-clients-client-contacts th:nth-child(4) {
-    inline-size: 14%;
+    inline-size: 15%;
   }
 
+  /* Wide enough for Edit and Remove on one line. */
   .work-clients-client-contacts th:nth-child(5) {
-    inline-size: 16%;
+    inline-size: 19%;
   }
 
   /* The table wraps, so a value longer than its column goes onto a second

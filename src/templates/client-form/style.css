@@ -2,8 +2,10 @@
 
 @layer templates {
   /* The fields are as wide as the dialog, which is wider than the 32rem a
-     form section holds its fields to on a page. */
-  .work-clients-form-fields {
+     form section holds its fields to on a page. The class is written twice
+     so this rule holds whichever of the two stylesheets the browser reads
+     last. */
+  .work-clients-form-fields.work-clients-form-fields {
     --form-section-fields: 100%;
   }
 
