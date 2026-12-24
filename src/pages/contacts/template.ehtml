@@ -1,0 +1,179 @@
+import "./style.css";
+import type { ContactsData, ContactsLinks } from "./index";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ToolbarForm } from "@elements/ui/toolbar";
+import { csvName, downloadCsv } from "../../download";
+import { exportContacts } from "../../export";
+import { ContactRow, capitalized, contactsQuery, ownerName } from "../../models";
+import { ownerFilterChoices } from "../../page-options";
+
+/* Shown where a contact has no value. */
+const NONE = "–";
+
+/* The id of the list's frame. A search and a page link end with it, so the
+   page they load opens with the list where the person left it. */
+const LIST_ID = "work-clients-contacts-list";
+
+/** What is typed and chosen in the toolbar and not yet applied with Filter. */
+interface PendingFilter {
+  query: string;
+  owner: string;
+}
+
+/** What the page changes after it loads. */
+interface ContactsState {
+  /** True from the click on Export until the file is saved. */
+  exporting: boolean;
+
+  /** Why the last export was refused. */
+  error: string;
+}
+
+function countLabel(data: ContactsData): string {
+  return `${data.total} ${data.total === 1 ? data.words.contact : data.words.contacts}`;
+}
+
+function pageUrl(data: ContactsData, page: number): string {
+  return `${contactsQuery(data.query, page, data.owner)}#${LIST_ID}`;
+}
+
+function owner(data: ContactsData, contact: ContactRow): string {
+  return ownerName(data.owners, contact.ownerUserId) || NONE;
+}
+
+/* Downloads every contact the search and the owner list, over every page,
+   as a CSV file the server writes. */
+function exportList(data: ContactsData, state: ContactsState): void {
+  if (state.exporting) {
+    return;
+  }
+
+  state.exporting = true;
+  state.error = "";
+
+  try {
+    downloadCsv(csvName(data.words.contacts), exportContacts({ query: data.query, owner: data.owner }));
+  } catch (err) {
+    state.error = (err as Error).message;
+  } finally {
+    state.exporting = false;
+  }
+}
+
+/**
+ * The people at every client that is not archived, in one table by name:
+ * each person's client, title, email and phone, and the owner of the
+ * client. A search looks in the name, the title, the email and the client's
+ * name. The search, the owner and the page are in the address, and the
+ * server reads each page. A person is added on the page of its client.
+ * data is what load() returns. links is the address of a contact's page,
+ * of a client's page and of the import page, which the app's page passes.
+ */
+<Contacts (
+  data: ContactsData,
+  links: ContactsLinks,
+  private pending: PendingFilter = { query: data.query, owner: data.owner },
+  private state: ContactsState = { exporting: false, error: "" },
+)>
+  <div class="work-clients-contacts stack is-xl">
+    <div class="stack is-sm">
+      <PageHeader label={data.words.area} title={data.title}>
+        <Button
+          e:if={data.canExport}
+          slot="actions"
+          loading={state.exporting}
+          onclick={() => exportList(data, state)}
+        >
+          <Icon name="download" />
+          Export
+        </Button>
+        <ButtonLink e:if={data.canImport && links.import !== null} slot="actions" href={links.import ?? ""}>
+          <Icon name="upload" />
+          Import
+        </ButtonLink>
+      </PageHeader>
+
+      <p e:if={state.error !== ""} class="work-clients-contacts-error" role="alert">{state.error}</p>
+    </div>
+
+    <TableFrame
+      id={LIST_ID}
+      class="work-clients-contacts-list"
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => pageUrl(data, page)}
+      filtered={data.query !== "" || data.owner !== ""}
+      emptyTitle={`No ${data.words.contacts} yet`}
+      emptyDescription={`Add a ${data.words.contact} on the page of its ${data.words.client}.`}
+      filteredTitle={`No ${data.words.contacts} match`}
+      filteredDescription="Search for another name, email or title."
+    >
+      <ToolbarForm
+        slot="toolbar"
+        action={`#${LIST_ID}`}
+        label={`Filter ${data.words.contacts}`}
+        summary={countLabel(data)}
+      >
+        <Input
+          slot="search"
+          type="search"
+          name="q"
+          value={pending.query}
+          placeholder={`Search ${data.words.contacts}`}
+          aria-label={`Search ${data.words.contacts}`}
+        />
+        <NativeSelect
+          e:if={data.hasOwners}
+          name="owner"
+          value={pending.owner}
+          options={ownerFilterChoices(data)}
+          aria-label="Owner"
+        />
+        <Button slot="actions" type="submit">Filter</Button>
+      </ToolbarForm>
+
+      <Table label={data.title} class="work-clients-contacts-table">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Name</TableHead>
+              <TableHead>{capitalized(data.words.client)}</TableHead>
+              <TableHead>Title</TableHead>
+              <TableHead>Email</TableHead>
+              <TableHead>Phone</TableHead>
+              <TableHead e:if={data.hasOwners}>Owner</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={contact of data.contacts}>
+              <TableCell wrap>
+                <span class="cluster is-xs">
+                  <a class="link-action" href={links.contact(contact.id)}>{contact.name}</a>
+                  <Badge e:if={contact.isPrimary} variant="neutral">Primary</Badge>
+                </span>
+              </TableCell>
+              <TableCell wrap>
+                <a href={links.client(contact.clientId)}>{contact.clientName}</a>
+              </TableCell>
+              <TableCell wrap>{contact.title ?? NONE}</TableCell>
+              <TableCell wrap>
+                <a e:if={contact.email} href={`mailto:${contact.email}`}>{contact.email}</a>
+                <span e:else>{NONE}</span>
+              </TableCell>
+              <TableCell>{contact.phone ?? NONE}</TableCell>
+              <TableCell e:if={data.hasOwners} wrap>{owner(data, contact)}</TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
+  </div>
+</Contacts>

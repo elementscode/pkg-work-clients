@@ -1,0 +1,12 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* The line a refusal is written on. It keeps its height while empty, so
+     a message does not move the buttons. */
+  .work-clients-contact-form-error {
+    min-block-size: 1lh;
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+}

@@ -10,4 +10,11 @@
   .work-clients-clients-total {
     font-weight: var(--weight-semibold);
   }
+
+  /* Why an export was refused, on its own line under the header. */
+  .work-clients-clients-error {
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
 }

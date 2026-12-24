@@ -1,7 +1,6 @@
 import "./style.css";
 import type { ClientsData, ClientsLinks } from "./index";
 import { redirect } from "@elements/app";
-import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Icon } from "@elements/ui/icon";
 import { Input } from "@elements/ui/input";
@@ -10,22 +9,31 @@ import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
+import { csvName, downloadCsv } from "../../download";
+import { exportClients } from "../../export";
 import { ClientFormState, blankClientForm } from "../../forms";
 import {
+  CLIENT_FILTERS,
   Client,
   ClientAmounts,
   ClientFilter,
-  ClientStatus,
-  findAmounts,
+  ClientLifecycle,
+  capitalized,
   cityAndRegion,
   clientsQuery,
+  filterLabel,
+  findAmounts,
   formatMoney,
   formatRate,
+  ownerName,
+  parseLifecycle,
   termsLabel,
 } from "../../models";
+import { ownerFilterChoices } from "../../page-options";
+import { ClientBadge } from "../../templates/client-badge";
 import { ClientForm } from "../../templates/client-form";
 
-/* Shown where a client has no value: no city, or no row from the app's amounts hook. */
+/* Shown where a client has no value: no city, no owner, or no row from the app's amounts hook. */
 const NONE = "–";
 
 /** One row of the table: a client and its amounts, null when the app gave none. */
@@ -36,22 +44,29 @@ interface ClientRow {
 }
 
 /* The choices of the status select. The values are what ?status= takes. */
-const FILTERS = [
-  { value: ClientFilter.Active, label: "Active" },
-  { value: ClientFilter.Archived, label: "Archived" },
-  { value: ClientFilter.All, label: "All" },
-];
+const FILTERS = CLIENT_FILTERS.map((filter) => ({ value: filter, label: filterLabel(filter) }));
 
-/* "3 active clients", "1 archived client", "4 clients". */
+/* "3 active clients", "12 leads", "2 former clients", "4 clients". */
 function countLabel(data: ClientsData): string {
   const count = data.total;
-  const noun = count === 1 ? "client" : "clients";
+  const noun = count === 1 ? data.words.client : data.words.clients;
 
-  if (data.filter === ClientFilter.All) {
-    return `${count} ${noun}`;
+  switch (data.filter) {
+    case ClientFilter.All:
+      return `${count} ${noun}`;
+
+    case ClientFilter.Lead:
+      return count === 1 ? "1 lead" : `${count} leads`;
+
+    case ClientFilter.Prospect:
+      return count === 1 ? "1 prospect" : `${count} prospects`;
+
+    case ClientFilter.Customer:
+      return count === 1 ? "1 customer" : `${count} customers`;
+
+    default:
+      return `${count} ${data.filter} ${noun}`;
   }
-
-  return `${count} ${data.filter} ${noun}`;
 }
 
 function rows(data: ClientsData): ClientRow[] {
@@ -86,24 +101,38 @@ function rate(data: ClientsData, client: Client): string {
   return formatRate(client.defaultRateCents, data.currency);
 }
 
-function isActive(client: Client): boolean {
-  return client.status === ClientStatus.Active;
+function owner(data: ClientsData, client: Client): string {
+  return ownerName(data.owners, client.ownerUserId) || NONE;
+}
+
+function primary(data: ClientsData, client: Client): string {
+  return data.primaryContacts[client.id] ?? NONE;
+}
+
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+function added(client: Client): string {
+  return DAY.format(new Date(client.createdAt));
 }
 
 function emptyTitle(data: ClientsData): string {
   if (data.filter === ClientFilter.Archived) {
-    return "No archived clients";
+    return `No archived ${data.words.clients}`;
   }
 
-  return "No clients yet";
+  return `No ${data.words.clients} yet`;
 }
 
 function emptyDescription(data: ClientsData): string {
   if (data.filter === ClientFilter.Archived) {
-    return "A client you archive is listed here, with its contacts and its history.";
+    return `A ${data.words.client} you archive is listed here, with its ${data.words.contacts} and its history.`;
   }
 
-  return "Add the first company or person you work for, with the hourly rate you bill.";
+  if (data.billing) {
+    return "Add the first company or person you work for, with the hourly rate you bill.";
+  }
+
+  return `Add the first ${data.words.client}, or import a list from a CSV file.`;
 }
 
 /* The id of the list's frame. A search, a filter and a page link end with
@@ -114,41 +143,106 @@ const LIST_ID = "work-clients-list";
 interface PendingFilter {
   query: string;
   status: string;
+  owner: string;
+}
+
+/** What the page changes after it loads. */
+interface ClientsState {
+  /** True from the click on Export until the file is saved. */
+  exporting: boolean;
+
+  /** Why the last export was refused. */
+  error: string;
 }
 
 /* A page of the list as a link relative to the address the page is at:
    the query and the list's id, with no path. */
 function pageUrl(data: ClientsData, page: number): string {
-  return `${clientsQuery(data.filter, data.query, page)}#${LIST_ID}`;
+  return `${clientsQuery(data.filter, data.query, page, data.owner)}#${LIST_ID}`;
 }
 
-function openAdd(form: ClientFormState): void {
-  Object.assign(form, blankClientForm());
+/* The lifecycle a client added from this list starts with: the one the
+   list is filtered to, else a customer where the business bills its
+   clients and a lead where it sells to them. */
+function startingLifecycle(data: ClientsData): ClientLifecycle {
+  const filtered = parseLifecycle(data.filter);
+
+  if (filtered !== null) {
+    return filtered;
+  }
+
+  return data.billing ? ClientLifecycle.Customer : ClientLifecycle.Lead;
+}
+
+function openAdd(data: ClientsData, form: ClientFormState): void {
+  Object.assign(form, blankClientForm(startingLifecycle(data)));
   form.open = true;
 }
 
+/* Downloads every client the filter, the search and the owner list, over
+   every page, as a CSV file. The server writes the file, because the page
+   holds one page of the list. */
+function exportList(data: ClientsData, state: ClientsState): void {
+  if (state.exporting) {
+    return;
+  }
+
+  state.exporting = true;
+  state.error = "";
+
+  try {
+    const text = exportClients({ filter: data.filter, query: data.query, owner: data.owner });
+
+    downloadCsv(csvName(data.words.clients), text);
+  } catch (err) {
+    state.error = (err as Error).message;
+  } finally {
+    state.exporting = false;
+  }
+}
+
 /**
- * The clients of the business: a search by name and a filter by status, one
- * page of a table with each client's rate, terms, unbilled work and what it
- * owes, a row of totals for every client the search and the filter match,
- * and a dialog that adds a client. The search, the status and the page are
- * in the address, and the server reads each page. data is what load()
- * returns. links is the address of each client's page, which the app's
- * page passes.
+ * The clients of the business: a search by name, a filter by status and by
+ * owner, one page of a table, and a dialog that adds a client. Where the
+ * business bills its clients the table has each client's rate, terms,
+ * unbilled work and what it owes, with a row of totals for every client the
+ * filters match. Where it does not, the table has each client's primary
+ * contact and the day it was added. The search, the status, the owner and
+ * the page are in the address, and the server reads each page. data is what
+ * load() returns. links is the address of each client's page and of the
+ * import page, which the app's page passes.
  */
 <Clients (
   data: ClientsData,
   links: ClientsLinks,
   private form: ClientFormState = blankClientForm(),
-  private pending: PendingFilter = { query: data.query, status: data.filter },
+  private pending: PendingFilter = { query: data.query, status: data.filter, owner: data.owner },
+  private state: ClientsState = { exporting: false, error: "" },
 )>
   <div class="work-clients-clients stack is-xl">
-    <PageHeader label="Work" title={data.title}>
-      <Button e:if={data.canManage} slot="actions" variant="primary" onclick={() => openAdd(form)}>
-        <Icon name="plus" />
-        Add client
-      </Button>
-    </PageHeader>
+    <div class="stack is-sm">
+      <PageHeader label={data.words.area} title={data.title}>
+        <Button
+          e:if={data.canExport}
+          slot="actions"
+          loading={state.exporting}
+          onclick={() => exportList(data, state)}
+        >
+          <Icon name="download" />
+          Export
+        </Button>
+        <ButtonLink e:if={data.canImport && links.import !== null} slot="actions" href={links.import ?? ""}>
+          <Icon name="upload" />
+          Import
+        </ButtonLink>
+        <Button e:if={data.canManage} slot="actions" variant="primary" onclick={() => openAdd(data, form)}>
+          <Icon name="plus" />
+          Add {data.words.client}
+        </Button>
+      </PageHeader>
+
+      <p e:if={state.error !== ""} class="work-clients-clients-error" role="alert">{state.error}</p>
+    </div>
 
     <TableFrame
       id={LIST_ID}
@@ -157,16 +251,16 @@ function openAdd(form: ClientFormState): void {
       pageSize={data.pageSize}
       total={data.total}
       href={(page: number) => pageUrl(data, page)}
-      filtered={data.query !== ""}
+      filtered={data.query !== "" || data.owner !== "" || parseLifecycle(data.filter) !== null}
       emptyTitle={emptyTitle(data)}
       emptyDescription={emptyDescription(data)}
-      filteredTitle="No clients match"
+      filteredTitle={`No ${data.words.clients} match`}
       filteredDescription="Search for another name, or choose another status."
     >
       <ToolbarForm
         slot="toolbar"
         action={`#${LIST_ID}`}
-        label="Filter clients"
+        label={`Filter ${data.words.clients}`}
         summary={countLabel(data)}
       >
         <Input
@@ -174,24 +268,34 @@ function openAdd(form: ClientFormState): void {
           type="search"
           name="q"
           value={pending.query}
-          placeholder="Search clients"
-          aria-label="Search clients"
+          placeholder={`Search ${data.words.clients}`}
+          aria-label={`Search ${data.words.clients}`}
         />
         <NativeSelect name="status" value={pending.status} options={FILTERS} aria-label="Status" />
+        <NativeSelect
+          e:if={data.hasOwners}
+          name="owner"
+          value={pending.owner}
+          options={ownerFilterChoices(data)}
+          aria-label="Owner"
+        />
         <Button slot="actions" type="submit">Filter</Button>
       </ToolbarForm>
 
-      <Table label="Clients">
+      <Table label={data.title}>
         <table>
           <thead>
             <tr>
-              <TableHead>Client</TableHead>
+              <TableHead>{capitalized(data.words.client)}</TableHead>
               <TableHead>City</TableHead>
               <TableHead e:if={data.canReadAmounts} align="end">Hourly rate</TableHead>
-              <TableHead>Terms</TableHead>
+              <TableHead e:if={data.billing}>Terms</TableHead>
               <TableHead e:if={data.canReadAmounts} align="end">Unbilled</TableHead>
               <TableHead e:if={data.canReadAmounts} align="end">Owes</TableHead>
+              <TableHead e:if={!data.billing}>{`Primary ${data.words.contact}`}</TableHead>
+              <TableHead e:if={data.hasOwners}>Owner</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead e:if={!data.billing}>Added</TableHead>
             </tr>
           </thead>
           <tbody>
@@ -203,13 +307,15 @@ function openAdd(form: ClientFormState): void {
               </TableCell>
               <TableCell wrap>{place(row.client)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{rate(data, row.client)}</TableCell>
-              <TableCell>{termsLabel(row.client.paymentTermsDays)}</TableCell>
+              <TableCell e:if={data.billing}>{termsLabel(row.client.paymentTermsDays)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{unbilled(data, row.amounts)}</TableCell>
               <TableCell e:if={data.canReadAmounts} align="end">{owed(data, row.amounts)}</TableCell>
+              <TableCell e:if={!data.billing} wrap>{primary(data, row.client)}</TableCell>
+              <TableCell e:if={data.hasOwners} wrap>{owner(data, row.client)}</TableCell>
               <TableCell>
-                <Badge e:if={isActive(row.client)} variant="success" dot>Active</Badge>
-                <Badge e:else variant="neutral">Archived</Badge>
+                <ClientBadge status={row.client.status} lifecycle={row.client.lifecycle} />
               </TableCell>
+              <TableCell e:if={!data.billing}>{added(row.client)}</TableCell>
             </tr>
           </tbody>
           <tfoot e:if={data.canReadAmounts}>
@@ -217,6 +323,7 @@ function openAdd(form: ClientFormState): void {
               <TableHead scope="row" colspan={4}>Total</TableHead>
               <TableCell align="end">{unbilled(data, data.totals)}</TableCell>
               <TableCell align="end">{owed(data, data.totals)}</TableCell>
+              <TableCell e:if={data.hasOwners}></TableCell>
               <TableCell></TableCell>
             </tr>
           </tfoot>
@@ -227,12 +334,18 @@ function openAdd(form: ClientFormState): void {
         e:if={data.canManage && data.query === ""}
         slot="empty"
         variant="primary"
-        onclick={() => openAdd(form)}
+        onclick={() => openAdd(data, form)}
       >
-        Add client
+        {`Add ${data.words.client}`}
       </Button>
     </TableFrame>
 
-    <ClientForm {form} onSaved={(client) => redirect(links.client(client.id))} />
+    <ClientForm
+      {form}
+      words={data.words}
+      billing={data.canReadAmounts}
+      owners={data.owners}
+      onSaved={(client) => redirect(links.client(client.id))}
+    />
   </div>
 </Clients>

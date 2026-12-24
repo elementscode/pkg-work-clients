@@ -1,0 +1,33 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* A message kept on its own line, with its height held while it is empty. */
+  .work-clients-contact-error {
+    min-block-size: 1lh;
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* The two regions an app fills, side by side where both fit. */
+  .work-clients-contact-regions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  .work-clients-contact-region {
+    min-inline-size: 0;
+  }
+
+  /* A region with nothing in it takes no room, and neither do the two
+     regions together when an app fills neither. */
+  .work-clients-contact-region:not(:has(*)) {
+    display: none;
+  }
+
+  .work-clients-contact-regions:not(:has(.work-clients-contact-region > *)) {
+    display: none;
+  }
+}

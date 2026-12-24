@@ -1,0 +1,202 @@
+import "./style.css";
+import type { ContactData, ContactLinks } from "./index";
+import { redirect } from "@elements/app";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
+import { Icon } from "@elements/ui/icon";
+import { ItemGroup, ItemLink } from "@elements/ui/item";
+import { PageHeader } from "@elements/ui/page-header";
+import { ContactFormState, blankContactForm, contactFormOf } from "../../forms";
+import { Contact as ContactRow, capitalized, ownerName } from "../../models";
+import { deleteContact } from "../../services";
+import { ClientBadge } from "../../templates/client-badge";
+import { ContactForm } from "../../templates/contact-form";
+
+/** What the page changes after it loads. */
+interface ContactState {
+  contact: ContactRow;
+  form: ContactFormState;
+
+  /** True while the page asks whether to remove the contact. */
+  confirmingRemove: boolean;
+
+  /** True from the answer to that question until the server answers. */
+  removing: boolean;
+
+  /** Why the last remove was refused. */
+  error: string;
+}
+
+/* "Operations manager at North Mill", or "At North Mill" for a contact with no title. */
+function summary(state: ContactState, data: ContactData): string {
+  if (state.contact.title) {
+    return `${state.contact.title} at ${data.client.name}`;
+  }
+
+  return `At ${data.client.name}`;
+}
+
+function mailto(email: string | null): string {
+  return email === null ? "" : `mailto:${email}`;
+}
+
+/* The link that calls a phone number: its digits, with a + kept. */
+function tel(phone: string | null): string {
+  return phone === null ? "" : `tel:${phone.replace(/[^0-9+]/g, "")}`;
+}
+
+function openEdit(state: ContactState): void {
+  state.form = contactFormOf(state.contact);
+  state.form.open = true;
+}
+
+function removeTitle(state: ContactState, data: ContactData): string {
+  return `Remove ${state.contact.name} from ${data.client.name}?`;
+}
+
+/* Deletes the contact and goes to the list, since its page is gone. */
+function remove(state: ContactState, links: ContactLinks): void {
+  if (state.removing) {
+    return;
+  }
+
+  state.removing = true;
+  state.error = "";
+
+  try {
+    deleteContact(state.contact.id);
+    redirect(links.contacts);
+  } catch (err) {
+    state.error = (err as Error).message;
+    state.removing = false;
+  }
+}
+
+/**
+ * The page of one contact: the person's name and title with Edit and
+ * Remove, the client the person is at, how to reach the person, the owner
+ * and the status of the client, and the other people at the client. An app
+ * puts its own content for the person, such as an activity timeline or a
+ * chat, in the slots named `activity` and `tasks`, which are drawn side by
+ * side after the details. Anything in the default slot is drawn after
+ * them. data is what load() returns. links is the address of the contacts
+ * page, of a client's page and of a contact's page, which the app's page
+ * passes.
+ */
+<Contact (
+  data: ContactData,
+  links: ContactLinks,
+  private state: ContactState = {
+    contact: data.contact,
+    form: blankContactForm(),
+    confirmingRemove: false,
+    removing: false,
+    error: "",
+  },
+)>
+  <div class="work-clients-contact stack is-xl">
+    <div class="stack is-sm">
+      <PageHeader
+        label={capitalized(data.words.contact)}
+        title={state.contact.name}
+        description={summary(state, data)}
+        backHref={links.contacts}
+        backText={capitalized(data.words.contacts)}
+      >
+        <Badge e:if={state.contact.isPrimary} slot="badge" variant="neutral">Primary</Badge>
+
+        <Button e:if={data.canManage} slot="actions" onclick={() => openEdit(state)}>
+          <Icon name="pencil" />
+          Edit
+        </Button>
+        <Button
+          e:if={data.canManage}
+          slot="actions"
+          loading={state.removing}
+          onclick={() => state.confirmingRemove = true}
+        >
+          Remove
+        </Button>
+      </PageHeader>
+
+      <p class="work-clients-contact-error" role="alert">{state.error}</p>
+    </div>
+
+    <Card title="Details">
+      <CardContent>
+        <DetailList columns={2}>
+          <DetailItem
+            label={capitalized(data.words.client)}
+            value={data.client.name}
+            href={links.client(data.client.id)}
+          />
+          <DetailItem label="Title" value={state.contact.title} unknownLabel="No title" />
+          <DetailItem
+            label="Email"
+            value={state.contact.email}
+            href={mailto(state.contact.email)}
+            unknownLabel="No email"
+          />
+          <DetailItem
+            label="Phone"
+            value={state.contact.phone}
+            href={tel(state.contact.phone)}
+            unknownLabel="No phone"
+          />
+          <DetailItem label="Status">
+            <ClientBadge status={data.client.status} lifecycle={data.client.lifecycle} />
+          </DetailItem>
+          <DetailItem
+            e:if={data.hasOwners}
+            label="Owner"
+            value={ownerName(data.owners, data.client.ownerUserId)}
+            unknownLabel="No owner"
+          />
+        </DetailList>
+      </CardContent>
+    </Card>
+
+    <div class="work-clients-contact-regions">
+      <div class="work-clients-contact-region"><slot name="activity"/></div>
+      <div class="work-clients-contact-region"><slot name="tasks"/></div>
+    </div>
+
+    <slot/>
+
+    <Card e:if={data.others.length > 0} title={`Others at ${data.client.name}`}>
+      <CardContent>
+        <ItemGroup label={`Others at ${data.client.name}`}>
+          <ItemLink
+            e:for={other of data.others}
+            href={links.contact(other.id)}
+            title={other.name}
+            description={other.title ?? ""}
+            size="sm"
+          />
+        </ItemGroup>
+      </CardContent>
+    </Card>
+
+    <ContactForm
+      form={state.form}
+      clientId={data.client.id}
+      words={data.words}
+      onSaved={(contact) => state.contact = contact}
+    />
+
+    <AlertDialog open={state.confirmingRemove} title={removeTitle(state, data)}>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="danger" onclick={() => remove(state, links)}>Remove</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
+  </div>
+</Contact>

@@ -1,0 +1,37 @@
+import { Badge } from "@elements/ui/badge";
+import { ClientLifecycle, ClientStatus, lifecycleLabel } from "../../models";
+
+/* The look of each lifecycle's badge. A customer has the one dot of color. */
+function variantOf(lifecycle: ClientLifecycle): "secondary" | "outline" | "success" | "neutral" {
+  switch (lifecycle) {
+    case ClientLifecycle.Lead:
+      return "secondary";
+
+    case ClientLifecycle.Prospect:
+      return "outline";
+
+    case ClientLifecycle.Customer:
+      return "success";
+
+    case ClientLifecycle.Former:
+      return "neutral";
+  }
+}
+
+/**
+ * Where a client stands, as one quiet badge: "Archived" for an archived
+ * client, and its lifecycle for any other, such as "Lead" or "Customer".
+ */
+<ClientBadge (
+  status: ClientStatus,
+  lifecycle: ClientLifecycle,
+)>
+  <Badge e:if={status === ClientStatus.Archived} variant="neutral">Archived</Badge>
+  <Badge
+    e:else
+    variant={variantOf(lifecycle)}
+    dot={lifecycle === ClientLifecycle.Customer}
+  >
+    {lifecycleLabel(lifecycle)}
+  </Badge>
+</ClientBadge>

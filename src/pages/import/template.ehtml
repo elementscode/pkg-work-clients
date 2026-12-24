@@ -1,0 +1,397 @@
+import "./style.css";
+import type { ImportData, ImportLinks } from "./index";
+import { File } from "@elements/app";
+import { Alert } from "@elements/ui/alert";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
+import { FileUpload } from "@elements/ui/file-upload";
+import type { FileRejection } from "@elements/ui/file-upload";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@elements/ui/item";
+import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
+import { importFile, previewImport } from "../../import";
+import {
+  CLIENT_LIFECYCLES,
+  ClientLifecycle,
+  IMPORT_FIELDS,
+  ImportCounts,
+  ImportField,
+  ImportPreview,
+  ImportProblem,
+  ImportRequest,
+  ImportResult,
+  Words,
+  capitalized,
+  importFieldLabel,
+  importProblemText,
+  lifecycleLabel,
+  parseLifecycle,
+} from "../../models";
+
+/** What the page changes after it loads. */
+interface ImportState {
+  /** The files of the upload control: the chosen file, or none. */
+  files: File[];
+
+  /** The file the preview is of. */
+  file: File | null;
+  preview: ImportPreview | null;
+
+  /** What the select of each column shows: a field, or "" for a column that is not imported. */
+  fields: string[];
+
+  /** The status of a client whose row names none. */
+  lifecycle: string;
+
+  /** True while the server reads the file. */
+  reading: boolean;
+
+  /** True from the click on Import until the server answers. */
+  importing: boolean;
+
+  /** Why a file was refused or an import failed. */
+  error: string;
+
+  /** What the last import wrote. */
+  result: ImportResult | null;
+}
+
+/** One column of the file as the list draws it. */
+interface ColumnView {
+  id: number;
+  header: string;
+
+  /** The column's values in the first rows, for a person to know the column by. */
+  sample: string;
+}
+
+/** One line of the list of rows that are left out. */
+interface ProblemView {
+  id: number;
+  text: string;
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 100_000) / 10} MB`;
+}
+
+/* "1 company", "187 companies". */
+function counted(count: number, one: string, many: string): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+}
+
+function clients(count: number, words: Words): string {
+  return counted(count, words.client, words.clients);
+}
+
+function contacts(count: number, words: Words): string {
+  return counted(count, words.contact, words.contacts);
+}
+
+function columnViews(preview: ImportPreview): ColumnView[] {
+  return preview.columns.map((column) => {
+    const values = preview.rows.map((row) => row.cells[column.id] ?? "").filter((value) => value !== "");
+
+    return {
+      id: column.id,
+      header: column.header || `Column ${column.id + 1}`,
+      sample: values.slice(0, 3).join(" · ") || "No values in the first rows",
+    };
+  });
+}
+
+function problemViews(problems: ImportProblem[], words: Words): ProblemView[] {
+  return problems.map((problem, id) => ({ id, text: importProblemText(problem, words) }));
+}
+
+/* The choices of a column's select: not imported, then each field. */
+function fieldChoices(words: Words): { value: string; label: string }[] {
+  const fields = IMPORT_FIELDS.map((field) => ({ value: field, label: importFieldLabel(field, words) }));
+
+  return [{ value: "", label: "Do not import" }, ...fields];
+}
+
+const LIFECYCLES = CLIENT_LIFECYCLES.map((lifecycle) => {
+  return { value: lifecycle, label: lifecycleLabel(lifecycle) };
+});
+
+/* What the server is asked for: the field of each column as the selects
+   show them, or null to match the columns by their headings. */
+function requestOf(state: ImportState, matched: boolean): ImportRequest {
+  const fields = state.fields.map((field) => IMPORT_FIELDS.find((each) => each === field) ?? null);
+
+  return {
+    fields: matched ? fields : null,
+    lifecycle: parseLifecycle(state.lifecycle) ?? ClientLifecycle.Customer,
+  };
+}
+
+/* Asks the server what importing the file does, and shows it. */
+function readPreview(state: ImportState, matched: boolean): void {
+  if (state.file === null) {
+    return;
+  }
+
+  state.reading = true;
+  state.error = "";
+
+  try {
+    const preview = previewImport(state.file, requestOf(state, matched));
+
+    state.preview = preview;
+    state.fields = preview.columns.map((column) => column.field ?? "");
+  } catch (err) {
+    state.preview = null;
+    state.error = (err as Error).message;
+  } finally {
+    state.reading = false;
+  }
+}
+
+/* A file was chosen: read it, and match its columns by their headings. */
+function onAccept(state: ImportState, files: File[]): void {
+  state.file = files[0] ?? null;
+  state.result = null;
+  state.fields = [];
+  readPreview(state, false);
+}
+
+/* A file the control refused: say why in a sentence. */
+function onReject(state: ImportState, data: ImportData, rejected: FileRejection[]): void {
+  const errors = rejected[0]?.errors ?? [];
+
+  state.file = null;
+  state.preview = null;
+  state.result = null;
+
+  if (errors.includes("FILE_TOO_LARGE")) {
+    state.error =
+      `This file is larger than ${megabytes(data.maxBytes)}, the largest file an import takes. ` +
+      "Split it into smaller files and import each one.";
+  } else {
+    state.error = "Choose one CSV file. In a spreadsheet, save the sheet as CSV and import that file.";
+  }
+}
+
+/* A column was given a field. A field belongs to one column, so another
+   column that had it is no longer imported. */
+function chooseField(state: ImportState, column: number): void {
+  const chosen = state.fields[column];
+
+  state.fields = state.fields.map((field, at) => (at !== column && field === chosen ? "" : field));
+  readPreview(state, true);
+}
+
+function nothingToAdd(counts: ImportCounts): boolean {
+  return counts.clientsAdded === 0 && counts.contactsAdded === 0;
+}
+
+function importLabel(counts: ImportCounts, words: Words): string {
+  if (nothingToAdd(counts)) {
+    return "Nothing to import";
+  }
+
+  return `Import ${clients(counts.clientsAdded, words)} and ${contacts(counts.contactsAdded, words)}`;
+}
+
+function resultText(counts: ImportCounts, words: Words): string {
+  const left = counts.contactsFound + counts.problems;
+  const added = `Added ${clients(counts.clientsAdded, words)} and ${contacts(counts.contactsAdded, words)}.`;
+
+  if (left === 0) {
+    return added;
+  }
+
+  return (
+    `${added} Left out ${contacts(counts.contactsFound, words)} already here ` +
+    `and ${counted(counts.problems, "row", "rows")} that could not be read.`
+  );
+}
+
+/* Imports the file as the preview shows it. Everything is written in one
+   database transaction, so a failure leaves nothing. */
+function run(state: ImportState): void {
+  if (state.importing || state.file === null) {
+    return;
+  }
+
+  state.importing = true;
+  state.error = "";
+
+  try {
+    state.result = importFile(state.file, requestOf(state, true));
+    state.preview = null;
+    state.file = null;
+    state.files = [];
+  } catch (err) {
+    state.error = (err as Error).message;
+  } finally {
+    state.importing = false;
+  }
+}
+
+/**
+ * The import page: a person chooses a CSV file, sees each of its columns
+ * with the field it is matched to and can change the match, sees how many
+ * clients and contacts the file adds, how many the business already has
+ * and which rows are left out, and then imports it. Nothing is written
+ * until Import is pressed, and all of it is written or none. data is what
+ * load() returns. links is the address of the clients page and of the
+ * contacts page, which the app's page passes.
+ */
+<Import (
+  data: ImportData,
+  links: ImportLinks,
+  private state: ImportState = {
+    files: [],
+    file: null,
+    preview: null,
+    fields: [],
+    lifecycle: ClientLifecycle.Customer,
+    reading: false,
+    importing: false,
+    error: "",
+    result: null,
+  },
+)>
+  <div class="work-clients-import stack is-xl">
+    <PageHeader
+      label={data.words.area}
+      title={data.title}
+      description={`Add ${data.words.clients} and ${data.words.contacts} from a CSV file. Each row is one ${data.words.client}, with one ${data.words.contact} at it when the row names one.`}
+      backHref={links.clients}
+      backText={capitalized(data.words.clients)}
+    />
+
+    <Card title="File" description={`A CSV file with a heading row, up to ${megabytes(data.maxBytes)}.`}>
+      <CardContent>
+        <div class="stack is-md">
+          <FileUpload
+            files={state.files}
+            accept={[".csv", "text/csv"]}
+            maxFiles={1}
+            maxFileSize={data.maxBytes}
+            preview={false}
+            aria-label="CSV file"
+            onFileAccept={(details) => onAccept(state, details.files)}
+            onFileReject={(details) => onReject(state, data, details.files)}
+          />
+
+          <Alert e:if={state.error !== ""} variant="danger" title="Nothing was imported" description={state.error} />
+
+          <Alert
+            e:if={state.result !== null}
+            variant="success"
+            role="status"
+            title="Import finished"
+            description={resultText(state.result!.counts, data.words)}
+          >
+            <div class="cluster is-sm work-clients-import-after">
+              <ButtonLink size="sm" href={links.clients}>{`View ${data.words.clients}`}</ButtonLink>
+              <ButtonLink e:if={links.contacts !== null} size="sm" href={links.contacts ?? ""}>
+                {`View ${data.words.contacts}`}
+              </ButtonLink>
+            </div>
+          </Alert>
+        </div>
+      </CardContent>
+    </Card>
+
+    <Card
+      e:if={state.preview !== null}
+      title="Columns"
+      description="Each column of the file, the first values in it, and what it is imported as."
+    >
+      <CardContent>
+        <ItemGroup label="Columns">
+          <Item e:for={column of columnViews(state.preview!)} size="sm" class="work-clients-import-column">
+            <ItemContent>
+              <ItemTitle>{column.header}</ItemTitle>
+              <ItemDescription>{column.sample}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <NativeSelect
+                class="work-clients-import-field"
+                size="sm"
+                value={state.fields[column.id]}
+                options={fieldChoices(data.words)}
+                aria-label={`What ${column.header} is imported as`}
+                onchange={() => chooseField(state, column.id)}
+              />
+            </ItemActions>
+          </Item>
+          <Item size="sm" class="work-clients-import-column">
+            <ItemContent>
+              <ItemTitle>{`Status of a ${data.words.client} whose row names none`}</ItemTitle>
+              <ItemDescription>A row with a status column that is empty, and every row of a file with no such column.</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <NativeSelect
+                class="work-clients-import-field"
+                size="sm"
+                value={state.lifecycle}
+                options={LIFECYCLES}
+                aria-label="Status of a row that names none"
+                onchange={() => readPreview(state, true)}
+              />
+            </ItemActions>
+          </Item>
+        </ItemGroup>
+      </CardContent>
+    </Card>
+
+    <Card e:if={state.preview !== null} title="What the Import Does">
+      <CardContent>
+        <div class="stack is-md">
+          <Alert
+            e:if={!state.preview!.ready}
+            variant="warning"
+            title={`No column is matched to the ${data.words.client} name`}
+            description={`Choose "${importFieldLabel(ImportField.ClientName, data.words)}" for the column that holds it.`}
+          />
+
+          <DetailList layout="inline" columns={1} class="work-clients-import-counts">
+            <DetailItem label="Rows in the file" value={state.preview!.counts.rows} />
+            <DetailItem
+              label={`${capitalized(data.words.clients)} it adds`}
+              value={state.preview!.counts.clientsAdded}
+            />
+            <DetailItem
+              label={`${capitalized(data.words.clients)} already here by name, which get the file's new ${data.words.contacts}`}
+              value={state.preview!.counts.clientsFound}
+            />
+            <DetailItem
+              label={`${capitalized(data.words.contacts)} it adds`}
+              value={state.preview!.counts.contactsAdded}
+            />
+            <DetailItem
+              label={`${capitalized(data.words.contacts)} already here by email, left out`}
+              value={state.preview!.counts.contactsFound}
+            />
+            <DetailItem label="Rows that cannot be read, left out" value={state.preview!.counts.problems} />
+          </DetailList>
+
+          <ul e:if={state.preview!.problems.length > 0} class="work-clients-import-problems">
+            <li e:for={problem of problemViews(state.preview!.problems, data.words)}>{problem.text}</li>
+            <li e:if={state.preview!.counts.problems > state.preview!.problems.length}>
+              {`And ${state.preview!.counts.problems - state.preview!.problems.length} more.`}
+            </li>
+          </ul>
+
+          <div class="cluster is-sm">
+            <Button
+              variant="primary"
+              loading={state.importing}
+              disabled={!state.preview!.ready || nothingToAdd(state.preview!.counts) || state.reading}
+              focusableWhenDisabled
+              onclick={() => run(state)}
+            >
+              {importLabel(state.preview!.counts, data.words)}
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  </div>
+</Import>

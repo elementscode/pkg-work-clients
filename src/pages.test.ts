@@ -50,11 +50,19 @@ function request(params: Record<string, string>, query: Record<string, string> =
 /* The links an app's page passes, with addresses no package code writes. */
 const CLIENTS_LINKS: ClientsLinks = {
   client: (id) => `/x-client/${id}/view`,
+  import: "/x-import-file",
 };
 
 const CLIENT_LINKS: ClientLinks = {
   clients: "/x-client-list",
+  contact: (id) => `/x-person/${id}/view`,
 };
+
+/* Rendered HTML without the comments that mark where a value was written,
+   so words a template joins from text and a value read as one text. */
+function joined(page: string): string {
+  return page.replace(/<!--\[-->|<!--\]-->/g, "");
+}
 
 /* Every href in rendered HTML, in the order written. */
 function hrefs(page: string): string[] {
@@ -301,7 +309,7 @@ test("pages", () => {
     assert(page.includes("$900.00"), "a client's unbilled work is shown");
     assert(page.includes("$3,000.00"), "what the clients owe is totalled");
     assert(page.includes("$1,000.50"), "the unbilled work is totalled");
-    assert(page.includes("Add client"), "the page has the add button");
+    assert(joined(page).includes("Add client"), "the page has the add button");
 
     assert(page.includes("action='#work-clients-list'"), "the search form asks for the page it is on");
   });
@@ -316,7 +324,7 @@ test("pages", () => {
     const data = clientsLoad(request({}, { status: "all", q: "client" }), RESPONSE);
     const page = new Clients({ links: CLIENTS_LINKS, data }).toHtml();
     const fromLinks = data.clients.map((client) => `/x-client/${client.id}/view`);
-    const others = hrefs(page).filter((href) => !fromLinks.includes(href));
+    const others = hrefs(page).filter((href) => !fromLinks.includes(href) && href !== "/x-import-file");
 
     equal(fromLinks.filter((href) => !hrefs(page).includes(href)), [], "every client is linked");
     assert(others.length > 0, "the list has links to its other pages");
@@ -517,7 +525,7 @@ test("pages", () => {
     const page = new Client({ links: CLIENT_LINKS, data:clientLoad(request({ id: studio.id }), RESPONSE) }).toHtml();
 
     assert(page.includes(">Northgate Studio</h1>"), "the page is headed by the client's name");
-    assert(page.includes("Active"), "the status is shown");
+    assert(joined(page).includes("Customer</span>"), "the status is shown");
     assert(page.includes("Archive"), "an active client can be archived");
     assert(page.includes("Edit"), "the client can be edited");
     assert(page.includes("$2,500.00"), "what the client owes is shown");
@@ -530,7 +538,7 @@ test("pages", () => {
     assert(page.includes("Primary"), "the primary contact is marked");
     assert(page.includes("Operations manager"), "a contact's title is shown");
     assert(page.indexOf("Ana Ruiz") < page.indexOf("Ben Okafor"), "the primary contact is first");
-    assert(page.includes("Add contact"), "a contact can be added");
+    assert(joined(page).includes("Add contact"), "a contact can be added");
     assert(page.includes("href='/projects?client=1'"), "a section's link is in its card");
     assert(page.includes("All projects"), "a section's link has its label");
     assert(page.includes("href='/projects/7'"), "a row with an href links its first cell");

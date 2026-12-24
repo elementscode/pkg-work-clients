@@ -54,4 +54,40 @@
     color: var(--danger-ink);
     font-size: var(--text-sm);
   }
+
+  /* The status and owner selects are as wide as the longest choice needs,
+     up to the width of their item. */
+  .work-clients-client-select {
+    max-inline-size: 100%;
+    min-inline-size: 10rem;
+  }
+
+  /* A note keeps the line breaks it was written with. */
+  .work-clients-client-note {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* The two regions an app fills, side by side where both fit. */
+  .work-clients-client-regions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  .work-clients-client-region {
+    min-inline-size: 0;
+  }
+
+  /* A region with nothing in it takes no room, and neither do the two
+     regions together when an app fills neither. */
+  .work-clients-client-region:not(:has(*)) {
+    display: none;
+  }
+
+  .work-clients-client-regions:not(:has(.work-clients-client-region > *)) {
+    display: none;
+  }
 }

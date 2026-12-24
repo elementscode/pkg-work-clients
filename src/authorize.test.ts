@@ -1,10 +1,16 @@
-import { ForbiddenError, Request, Response, test, assert, equal, throws, db } from "@elements/app";
+import { File, ForbiddenError, Request, Response, test, assert, equal, throws, db } from "@elements/app";
 import { configure } from "./configure";
-import { ClientStatus, WorkClientsAction } from "./models";
+import { exportClients, exportContacts } from "./export";
+import { importFile, previewImport } from "./import";
+import { createLead } from "./leads";
+import { ClientLifecycle, ClientStatus, WorkClientsAction } from "./models";
 import clientLoad from "./pages/client";
 import { Client } from "./pages/client/template";
 import clientsLoad from "./pages/clients";
 import { Clients } from "./pages/clients/template";
+import contactLoad from "./pages/contact";
+import contactsLoad from "./pages/contacts";
+import importLoad from "./pages/import";
 import {
   archiveClient,
   clientOptions,
@@ -17,6 +23,8 @@ import {
   restoreClient,
   saveClient,
   saveContact,
+  setLifecycle,
+  setOwner,
 } from "./services";
 
 /* The client names in this file are in no other test file: see the note
@@ -31,34 +39,84 @@ const RESPONSE = {} as unknown as Response;
 
 /* The actions that guard a function. ReadAmounts guards none: a load asks
    for it to decide what its data holds. */
-type GuardAction = WorkClientsAction.Read | WorkClientsAction.Manage;
+type GuardAction = Exclude<WorkClientsAction, WorkClientsAction.ReadAmounts>;
 
-const ACTIONS: GuardAction[] = [WorkClientsAction.Read, WorkClientsAction.Manage];
+const ACTIONS: GuardAction[] = [
+  WorkClientsAction.Read,
+  WorkClientsAction.Manage,
+  WorkClientsAction.Export,
+  WorkClientsAction.Import,
+  WorkClientsAction.CreateLead,
+];
 
-/* Every function a browser can reach, under the action it passes to the
-   authorize hook. */
+/* A file of one client, as a browser sends it. */
+function oneRowFile(): File {
+  const data = new TextEncoder().encode("Company\nGuarded Import Co\n");
+
+  return new File({ name: "one.csv", size: data.length, contentType: "text/csv", data, lastModified: new Date(0) });
+}
+
+const BY_HEADINGS = { fields: null, lifecycle: ClientLifecycle.Customer };
+
+/* Every function a browser can reach, and createLead, under the action it
+   passes to the authorize hook. */
 const GUARDED: Record<GuardAction, Record<string, () => unknown>> = {
   [WorkClientsAction.Read]: {
     "clients load": () => clientsLoad(REQUEST, RESPONSE),
     "client load": () => clientLoad(REQUEST, RESPONSE),
+    "contacts load": () => contactsLoad(REQUEST, RESPONSE),
+    "contact load": () => contactLoad(REQUEST, RESPONSE),
   },
 
   [WorkClientsAction.Manage]: {
     saveClient: () => saveClient({ name: "Harbor Studio", defaultRateCents: 15000 }),
     archiveClient: () => archiveClient(NO_ID),
     restoreClient: () => restoreClient(NO_ID),
+    setLifecycle: () => setLifecycle(NO_ID, ClientLifecycle.Lead),
+    setOwner: () => setOwner(NO_ID, null),
     saveContact: () => saveContact({ clientId: NO_ID, name: "Ana Ruiz" }),
     deleteContact: () => deleteContact(NO_ID),
+  },
+
+  [WorkClientsAction.Export]: {
+    exportClients: () => exportClients({}),
+    exportContacts: () => exportContacts({}),
+  },
+
+  [WorkClientsAction.Import]: {
+    "import load": () => importLoad(REQUEST, RESPONSE),
+    previewImport: () => previewImport(oneRowFile(), BY_HEADINGS),
+    importFile: () => importFile(oneRowFile(), BY_HEADINGS),
+  },
+
+  [WorkClientsAction.CreateLead]: {
+    createLead: () => createLead({ name: "Guarded Lead", email: "guarded.lead@authorize.example" }),
   },
 };
 
 /* One call of an action that returns when the hook allows it. Each call is
    written out, so the build awaits it. */
 function callAllowed(action: GuardAction): void {
-  if (action === WorkClientsAction.Read) {
-    clientsLoad(REQUEST, RESPONSE);
-  } else {
-    saveClient({ name: "Harbor Studio", defaultRateCents: 15000 });
+  switch (action) {
+    case WorkClientsAction.Read:
+      clientsLoad(REQUEST, RESPONSE);
+      break;
+
+    case WorkClientsAction.Manage:
+      saveClient({ name: "Harbor Studio", defaultRateCents: 15000 });
+      break;
+
+    case WorkClientsAction.Export:
+      exportClients({});
+      break;
+
+    case WorkClientsAction.Import:
+      importLoad(REQUEST, RESPONSE);
+      break;
+
+    case WorkClientsAction.CreateLead:
+      createLead({ name: "Allowed Lead", email: "allowed.lead@authorize.example" });
+      break;
   }
 }
 
@@ -315,8 +373,9 @@ test("authorize", () => {
       callAllowed(action);
     }
 
-    // The load asks for Read, ReadAmounts and Manage, and saveClient for Manage.
-    equal(asked, 4);
+    // The clients load asks for Read, ReadAmounts, Manage, Export and Import,
+    // and each of the four other calls asks for its own action.
+    equal(asked, 9);
   });
 
   test("a hook that refuses ReadAmounts leaves rates and amounts out of both loads and both pages", () => {
@@ -338,7 +397,7 @@ test("authorize", () => {
     equal(open.canReadAmounts, true);
     equal(open.client.defaultRateCents, 12300);
     equal(open.amounts?.owedCents, 98765);
-    assert(new Client({ data: open, links: { clients: "/x-clients" } }).toHtml().includes("$123.00/hr"), "a person with ReadAmounts sees the rate");
+    assert(new Client({ data: open, links: { clients: "/x-clients", contact: null } }).toHtml().includes("$123.00/hr"), "a person with ReadAmounts sees the rate");
     equal(amountsAsked, 1);
 
     configure({}, {
@@ -368,7 +427,7 @@ test("authorize", () => {
     equal(one.amounts, null);
     equal(amountsAsked, 1, "the amounts hook is not asked for a person who may not see amounts");
 
-    for (const page of [new Clients({ data: list, links: { client: (id) => `/x-client/${id}` } }).toHtml(), new Client({ data: one, links: { clients: "/x-clients" } }).toHtml()]) {
+    for (const page of [new Clients({ data: list, links: { client: (id) => `/x-client/${id}`, import: null } }).toHtml(), new Client({ data: one, links: { clients: "/x-clients", contact: null } }).toHtml()]) {
       assert(page.includes("Elm Dental"), "the client is still shown");
       assert(!page.includes("$"), "no dollar amount is drawn");
       assert(!page.includes("Hourly rate"), "no rate is drawn");
@@ -418,12 +477,12 @@ test("authorize", () => {
     equal(list.canManage, false);
     equal(one.canManage, false);
     equal(one.canReadAmounts, true);
-    assert(!new Clients({ data: list, links: { client: (id) => `/x-client/${id}` } }).toHtml().includes("Add client"), "no Add client button");
+    assert(!new Clients({ data: list, links: { client: (id) => `/x-client/${id}`, import: null } }).toHtml().includes("data-icon='plus'"), "no Add client button");
 
-    const page = new Client({ data: one, links: { clients: "/x-clients" } }).toHtml();
+    const page = new Client({ data: one, links: { clients: "/x-clients", contact: null } }).toHtml();
 
     assert(!page.includes("Archive"), "no Archive button");
-    assert(!page.includes("Add contact</button>") && !page.includes("Remove"), "no contact buttons");
+    assert(!page.includes("data-work-clients-add-contact") && !page.includes("Remove"), "no contact buttons");
   });
 
   test("an error from the hook that is not a refusal is thrown by the load", () => {

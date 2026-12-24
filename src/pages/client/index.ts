@@ -1,6 +1,16 @@
 import { Request, Response } from "@elements/app";
 import { allowed, authorize, readSections, workClientsOptions } from "../../configure";
-import { Client, ClientAmounts, ClientSection, Contact, WorkClientsAction } from "../../models";
+import {
+  Client,
+  ClientAmounts,
+  ClientSection,
+  Contact,
+  Owner,
+  PageOptions,
+  WorkClientsAction,
+  Words,
+} from "../../models";
+import { ownerView, shownOf } from "../../page-options";
 import { amountsForClient, clientWithoutRate, findClient, hasAmounts, listContacts } from "../../services";
 
 /**
@@ -10,12 +20,24 @@ import { amountsForClient, clientWithoutRate, findClient, hasAmounts, listContac
 export interface ClientLinks {
   /** The address of the clients page, for the link back to the list. */
   clients: string;
+
+  /**
+   * The address of the page of the contact with this id. null when the app
+   * has no such page, and a contact's name is then text with no link.
+   */
+  contact: ((id: string) => string) | null;
 }
 
 /** What the page of one client shows. */
 export interface ClientData {
   /** The page's title, for the app's <title>: the client's name. */
   title: string;
+
+  /** The nouns of the page, from the options of the app's page. */
+  words: Words;
+
+  /** False when the app's page turned billing off: the page has no rate, terms or amounts. */
+  billing: boolean;
 
   /** The currency of every rate and amount, such as "USD". */
   currency: string;
@@ -25,6 +47,12 @@ export interface ClientData {
 
   /** The client's contacts: the primary contact first, then by name. */
   contacts: Contact[];
+
+  /** The people who can own a client, from the app's users hook. */
+  owners: Owner[];
+
+  /** False when the app passed no users hook. The page then shows no owner. */
+  hasOwners: boolean;
 
   /**
    * What the client owes and has unbilled, or null when the app's amounts
@@ -39,35 +67,42 @@ export interface ClientData {
   sections: ClientSection[];
 
   /**
-   * Whether the app's authorize hook allows ReadAmounts. When false the
-   * amounts hook is not asked, amounts is null, and the page shows no rate,
-   * unbilled work or amount owed.
+   * Whether the page shows rates and amounts: billing is on and the app's
+   * authorize hook allows ReadAmounts. When false the amounts hook is not
+   * asked, amounts is null, and the page shows no rate, terms, unbilled
+   * work or amount owed.
    */
   canReadAmounts: boolean;
 
-  /** Whether the app's authorize hook allows Manage. When false the page has no button that changes the client or a contact. */
+  /** Whether the app's authorize hook allows Manage. When false the page has no control that changes the client or a contact. */
   canManage: boolean;
 }
 
 /**
  * Loads the page of the client whose id is `req.params.id`, so an app's
  * route for it has an `:id`. It throws a NotFoundError when no client has
- * the id.
- * It has a route's signature, so an app's route passes its own req and res.
+ * the id. It has a route's signature, so an app's route passes its own req
+ * and res, and options for the page's words and for no billing.
  *
  * @server
  */
-export default function load(req: Request, res: Response): ClientData {
+export default function load(req: Request, res: Response, options: PageOptions = {}): ClientData {
   authorize(WorkClientsAction.Read);
 
-  const canReadAmounts = allowed(WorkClientsAction.ReadAmounts);
+  const shown = shownOf(options);
+  const canReadAmounts = shown.billing && allowed(WorkClientsAction.ReadAmounts);
   const client = findClient(String(req.params?.id ?? ""));
+  const owners = ownerView();
 
   return {
     title: client.name,
+    words: shown.words,
+    billing: shown.billing,
     currency: workClientsOptions().currency,
     client: canReadAmounts ? client : clientWithoutRate(client),
     contacts: listContacts(client.id),
+    owners: owners.owners,
+    hasOwners: owners.hasOwners,
     amounts: canReadAmounts ? amountsForClient(client.id) : null,
     hasAmounts: hasAmounts(),
     sections: readSections(client),

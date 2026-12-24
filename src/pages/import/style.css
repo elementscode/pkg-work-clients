@@ -1,0 +1,26 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* Every column's select has one width, so the selects line up down the list. */
+  .work-clients-import-field {
+    inline-size: 14rem;
+    max-inline-size: 100%;
+  }
+
+  /* The counts are a short statement, held to a width a line is read at. */
+  .work-clients-import-counts {
+    max-inline-size: 40rem;
+  }
+
+  .work-clients-import-problems {
+    margin: 0;
+    padding-inline-start: var(--space-5);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  /* The links under the result, clear of its sentence. */
+  .work-clients-import-after {
+    margin-block-start: var(--space-3);
+  }
+}

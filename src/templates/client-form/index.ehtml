@@ -5,30 +5,47 @@ import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { Field } from "@elements/ui/field";
 import { FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { Textarea } from "@elements/ui/textarea";
 import { ClientFormState, toNewClient } from "../../forms";
-import { Client } from "../../models";
+import { CLIENT_LIFECYCLES, CLIENT_WORDS, Client, Owner, Words, lifecycleLabel } from "../../models";
 import { saveClient } from "../../services";
 
-function dialogTitle(form: ClientFormState): string {
+function dialogTitle(form: ClientFormState, words: Words): string {
   if (form.id !== "") {
-    return "Edit client";
+    return `Edit ${words.client}`;
   }
 
-  return "Add client";
+  return `Add ${words.client}`;
 }
 
-function saveLabel(form: ClientFormState): string {
+function saveLabel(form: ClientFormState, words: Words): string {
   if (form.id !== "") {
     return "Save";
   }
 
-  return "Add client";
+  return `Add ${words.client}`;
+}
+
+/* The choices of the status select. */
+const LIFECYCLES = CLIENT_LIFECYCLES.map((lifecycle) => {
+  return { value: lifecycle, label: lifecycleLabel(lifecycle) };
+});
+
+/* The choices of the owner select: nobody, then each person. */
+function ownerChoices(owners: Owner[]): { value: string; label: string }[] {
+  return [{ value: "", label: "Nobody" }, ...owners.map((owner) => ({ value: owner.id, label: owner.name }))];
 }
 
 /* Saves the form. A saved client closes the dialog and is given to onSaved.
    A refused one keeps the dialog open with a message under each field that
    is wrong. */
-function save(form: ClientFormState, onSaved: (client: Client) => void): void {
+function save(
+  form: ClientFormState,
+  billing: boolean,
+  owners: Owner[],
+  onSaved: (client: Client) => void,
+): void {
   if (form.saving) {
     return;
   }
@@ -37,7 +54,7 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
   form.error = "";
 
   try {
-    const saved = saveClient(toNewClient(form));
+    const saved = saveClient(toNewClient(form, { billing, owner: owners.length > 0 }));
 
     form.errors = {};
     form.open = false;
@@ -57,23 +74,38 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
 /**
  * The dialog that adds a client or, when form.id names one, changes it. It
  * opens while form.open is true. onSaved is called with the saved client
- * after the dialog closes.
+ * after the dialog closes. words are the nouns of its title and button.
+ * Without billing it has no rate and no terms. With owners it has a select
+ * of who looks after the client.
  */
 <ClientForm (
   form: ClientFormState,
+  words: Words = CLIENT_WORDS,
+  billing: boolean = true,
+  owners: Owner[] = [],
   onSaved: (client: Client) => void = () => {},
 )>
   <Dialog
     open={form.open}
-    title={dialogTitle(form)}
-    description="The rate and terms apply to work and invoices from now on."
+    title={dialogTitle(form, words)}
+    description={billing ? "The rate and terms apply to work and invoices from now on." : ""}
     size="lg"
   >
-    <form class="stack is-md" onsubmit={() => save(form, onSaved)}>
+    <form class="stack is-md" onsubmit={() => save(form, billing, owners, onSaved)}>
       <FormSection class="work-clients-form-fields">
         <Field label="Name" errors={form.errors.name ?? []}>
           <Input name="name" value={form.name} placeholder="Northwind Studio" required />
         </Field>
+
+        <FormRow>
+          <Field label="Status">
+            <NativeSelect name="lifecycle" value={form.lifecycle} options={LIFECYCLES} block />
+          </Field>
+
+          <Field e:if={owners.length > 0} label="Owner">
+            <NativeSelect name="ownerUserId" value={form.ownerUserId} options={ownerChoices(owners)} block />
+          </Field>
+        </FormRow>
 
         <Field
           label="Billing email"
@@ -116,7 +148,7 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
           </Field>
         </FormRow>
 
-        <FormRow>
+        <FormRow e:if={billing}>
           <Field
             label="Hourly rate"
             description="In dollars. Billed when a task and its project set no rate."
@@ -133,6 +165,10 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
             <Input name="terms" value={form.terms} inputmode="numeric" placeholder="30" />
           </Field>
         </FormRow>
+
+        <Field label="Note">
+          <Textarea name="note" value={form.note} rows={2} maxRows={6} />
+        </Field>
       </FormSection>
 
       <p class="work-clients-form-error" role="alert">{form.error}</p>
@@ -141,7 +177,7 @@ function save(form: ClientFormState, onSaved: (client: Client) => void): void {
         <DialogClose>
           <Button>Cancel</Button>
         </DialogClose>
-        <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form)}</Button>
+        <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form, words)}</Button>
       </DialogFooter>
     </form>
   </Dialog>

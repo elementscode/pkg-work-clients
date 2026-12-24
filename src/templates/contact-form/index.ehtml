@@ -1,0 +1,107 @@
+import "./style.css";
+import { ValidationError } from "@elements/app";
+import { Button } from "@elements/ui/button";
+import { Checkbox } from "@elements/ui/checkbox";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { FormRow, FormSection } from "@elements/ui/form-section";
+import { Input } from "@elements/ui/input";
+import { Label } from "@elements/ui/label";
+import { ContactFormState, toNewContact } from "../../forms";
+import { CLIENT_WORDS, Contact, Words } from "../../models";
+import { saveContact } from "../../services";
+
+function dialogTitle(form: ContactFormState, words: Words): string {
+  if (form.id !== "") {
+    return `Edit ${words.contact}`;
+  }
+
+  return `Add ${words.contact}`;
+}
+
+function saveLabel(form: ContactFormState, words: Words): string {
+  if (form.id !== "") {
+    return "Save";
+  }
+
+  return `Add ${words.contact}`;
+}
+
+/* Saves the form. A saved contact closes the dialog and is given to
+   onSaved. A refused one keeps the dialog open with its messages. */
+function save(form: ContactFormState, clientId: string, onSaved: (contact: Contact) => void): void {
+  if (form.saving) {
+    return;
+  }
+
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const saved = saveContact(toNewContact(form, clientId));
+
+    form.errors = {};
+    form.open = false;
+    onSaved(saved);
+  } catch (err) {
+    if (err instanceof ValidationError && err.errors) {
+      form.errors = err.errors;
+    } else {
+      form.errors = {};
+      form.error = (err as Error).message;
+    }
+  } finally {
+    form.saving = false;
+  }
+}
+
+/**
+ * The dialog that adds a contact to the client with clientId or, when
+ * form.id names one, changes it. It opens while form.open is true. onSaved
+ * is called with the saved contact after the dialog closes. words are the
+ * nouns of its title and button.
+ */
+<ContactForm (
+  form: ContactFormState,
+  clientId: string,
+  words: Words = CLIENT_WORDS,
+  onSaved: (contact: Contact) => void = () => {},
+)>
+  <Dialog open={form.open} title={dialogTitle(form, words)}>
+    <form class="stack is-sm" onsubmit={() => save(form, clientId, onSaved)}>
+      <FormSection>
+        <Field label="Name" errors={form.errors.name ?? []}>
+          <Input name="name" value={form.name} placeholder="Ana Ruiz" required />
+        </Field>
+
+        <Field label="Title">
+          <Input name="title" value={form.title} placeholder="Operations manager" />
+        </Field>
+
+        <FormRow>
+          <Field label="Email" errors={form.errors.email ?? []}>
+            <Input name="email" type="email" value={form.email} placeholder="ana@example.com" />
+          </Field>
+
+          <Field label="Phone">
+            <Input name="phone" type="tel" value={form.phone} />
+          </Field>
+        </FormRow>
+
+        <Label>
+          <Checkbox name="isPrimary" checked={form.isPrimary} />
+          {`Primary ${words.contact}`}
+        </Label>
+      </FormSection>
+
+      <p class="work-clients-contact-form-error" role="alert">{form.error}</p>
+
+      <DialogFooter>
+        <DialogClose>
+          <Button>Cancel</Button>
+        </DialogClose>
+        <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form, words)}</Button>
+      </DialogFooter>
+    </form>
+  </Dialog>
+</ContactForm>

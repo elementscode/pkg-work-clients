@@ -1,6 +1,5 @@
 import "./style.css";
 import type { ClientData, ClientLinks } from "./index";
-import { ValidationError } from "@elements/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,14 +9,9 @@ import {
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
-import { Checkbox } from "@elements/ui/checkbox";
 import { DetailItem, DetailList } from "@elements/ui/detail-list";
-import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
-import { Field } from "@elements/ui/field";
-import { FormRow, FormSection } from "@elements/ui/form-section";
 import { Icon } from "@elements/ui/icon";
-import { Input } from "@elements/ui/input";
-import { Label } from "@elements/ui/label";
+import { NativeSelect } from "@elements/ui/native-select";
 import { PageHeader } from "@elements/ui/page-header";
 import { StatCard } from "@elements/ui/stat-card";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
@@ -29,21 +23,28 @@ import {
   blankContactForm,
   clientFormOf,
   contactFormOf,
-  toNewContact,
 } from "../../forms";
 import {
+  CLIENT_LIFECYCLES,
   Client as ClientRow,
+  ClientLifecycle,
   ClientSection,
   ClientStatus,
   Contact,
+  Owner,
   addressLines,
+  capitalized,
   formatMoney,
   formatRate,
+  lifecycleLabel,
+  ownerName,
   termsLabel,
   withContact,
 } from "../../models";
-import { archiveClient, deleteContact, restoreClient, saveContact } from "../../services";
+import { archiveClient, deleteContact, restoreClient, setLifecycle, setOwner } from "../../services";
+import { ClientBadge } from "../../templates/client-badge";
 import { ClientForm } from "../../templates/client-form";
+import { ContactForm } from "../../templates/contact-form";
 
 /* Shown in place of an amount when the app's amounts hook gave no row for the client. */
 const NONE = "–";
@@ -55,10 +56,16 @@ interface ClientState {
   form: ClientFormState;
   contactForm: ContactFormState;
 
-  /** True from the click on Archive or Restore until the server answers. */
+  /** What the status select shows. It is the client's lifecycle but while a change is sent. */
+  lifecycle: string;
+
+  /** What the owner select shows: a user's id, or "" for nobody. */
+  ownerUserId: string;
+
+  /** True from the click on Archive or Restore, or a change of status or owner, until the server answers. */
   changingStatus: boolean;
 
-  /** Why the last archive, restore or remove was refused. */
+  /** Why the last archive, restore, change or remove was refused. */
   error: string;
 
   /** True while the page asks whether to archive the client. */
@@ -191,6 +198,16 @@ function mailto(email: string | null): string {
   return `mailto:${email}`;
 }
 
+/* The choices of the status select. */
+const LIFECYCLES = CLIENT_LIFECYCLES.map((lifecycle) => {
+  return { value: lifecycle, label: lifecycleLabel(lifecycle) };
+});
+
+/* The choices of the owner select: nobody, then each person. */
+function ownerChoices(owners: Owner[]): { value: string; label: string }[] {
+  return [{ value: "", label: "Nobody" }, ...owners.map((owner) => ({ value: owner.id, label: owner.name }))];
+}
+
 /* What a table's frame takes as its total. A frame given 0 draws its empty
    state, and a frame given no total draws the table with no footer, as a
    short list that is not paged has. */
@@ -208,6 +225,14 @@ function contactCount(contacts: Contact[]): string {
   }
 
   return `${contacts.length} people`;
+}
+
+/* Puts a client the server returned on the page, with its status and its
+   owner in the two selects. */
+function show(state: ClientState, client: ClientRow): void {
+  state.client = client;
+  state.lifecycle = client.lifecycle;
+  state.ownerUserId = client.ownerUserId ?? "";
 }
 
 function openEdit(state: ClientState): void {
@@ -231,9 +256,18 @@ function archiveTitle(client: ClientRow): string {
   return `Archive ${client.name}?`;
 }
 
-/* Archives an active client and restores an archived one. */
-function toggleStatus(state: ClientState): void {
+function archiveDescription(data: ClientData): string {
+  const words = data.words;
+
+  return `The ${words.client} moves to the archived list with its ${words.contacts} and its history. You can restore it.`;
+}
+
+/* Sends one change of the client and shows the client the server returns.
+   A refused change puts the selects back and shows why. */
+async function change(state: ClientState, send: () => ClientRow | Promise<ClientRow>): Promise<void> {
   if (state.changingStatus) {
+    show(state, state.client);
+
     return;
   }
 
@@ -241,16 +275,32 @@ function toggleStatus(state: ClientState): void {
   state.error = "";
 
   try {
-    if (isActive(state.client)) {
-      state.client = archiveClient(state.client.id);
-    } else {
-      state.client = restoreClient(state.client.id);
-    }
+    show(state, await send());
   } catch (err) {
+    show(state, state.client);
     state.error = (err as Error).message;
   } finally {
     state.changingStatus = false;
   }
+}
+
+/* Archives an active client and restores an archived one. */
+function toggleStatus(state: ClientState): void {
+  const id = state.client.id;
+
+  change(state, () => (isActive(state.client) ? archiveClient(id) : restoreClient(id)));
+}
+
+function changeLifecycle(state: ClientState): void {
+  const chosen = state.lifecycle as ClientLifecycle;
+
+  change(state, () => setLifecycle(state.client.id, chosen));
+}
+
+function changeOwner(state: ClientState): void {
+  const chosen = state.ownerUserId || null;
+
+  change(state, () => setOwner(state.client.id, chosen));
 }
 
 function openAddContact(state: ClientState): void {
@@ -262,51 +312,6 @@ function openAddContact(state: ClientState): void {
 function openEditContact(state: ClientState, contact: Contact): void {
   state.contactForm = contactFormOf(contact);
   state.contactForm.open = true;
-}
-
-function contactTitle(form: ContactFormState): string {
-  if (form.id !== "") {
-    return "Edit contact";
-  }
-
-  return "Add contact";
-}
-
-function contactSaveLabel(form: ContactFormState): string {
-  if (form.id !== "") {
-    return "Save";
-  }
-
-  return "Add contact";
-}
-
-/* Saves the contact form, then puts the contact in the list. */
-function saveContactForm(state: ClientState): void {
-  const form = state.contactForm;
-
-  if (form.saving) {
-    return;
-  }
-
-  form.saving = true;
-  form.error = "";
-
-  try {
-    const saved = saveContact(toNewContact(form, state.client.id));
-
-    state.contacts = withContact(state.contacts, saved);
-    form.errors = {};
-    form.open = false;
-  } catch (err) {
-    if (err instanceof ValidationError && err.errors) {
-      form.errors = err.errors;
-    } else {
-      form.errors = {};
-      form.error = (err as Error).message;
-    }
-  } finally {
-    form.saving = false;
-  }
 }
 
 function askRemoveContact(state: ClientState, contact: Contact): void {
@@ -328,7 +333,7 @@ function removeButton(contact: Contact): string {
 }
 
 /* The control that takes the focus when a contact's row is gone: Remove on
-   the row after it, else on the row before it, else Add contact. */
+   the row after it, else on the row before it, else the Add button. */
 function focusAfter(contacts: Contact[], contact: Contact): string {
   const at = contacts.findIndex((each) => each.id === contact.id);
   const next = contacts[at + 1] ?? contacts[at - 1];
@@ -366,10 +371,14 @@ function removeContact(state: ClientState): void {
 
 /**
  * The page of one client: its name and status with Edit and Archive, what
- * it owes and has unbilled, its rate and terms, its billing details, its
- * contacts, then each section the app added. Anything in the default slot
- * is drawn after the sections. data is what load() returns. links is the
- * address of the clients page, which the app's page passes.
+ * it owes and has unbilled where the business bills its clients, its
+ * details with its status and its owner, its contacts, then each section
+ * the app added. An app puts its own content for the client, such as an
+ * activity timeline and a task list, in the slots named `activity` and
+ * `tasks`, which are drawn side by side after the sections. Anything in
+ * the default slot is drawn after them. data is what load() returns. links
+ * is the address of the clients page and of a contact's page, which the
+ * app's page passes.
  */
 <Client (
   data: ClientData,
@@ -379,6 +388,8 @@ function removeContact(state: ClientState): void {
     contacts: data.contacts,
     form: blankClientForm(),
     contactForm: blankContactForm(),
+    lifecycle: data.client.lifecycle,
+    ownerUserId: data.client.ownerUserId ?? "",
     changingStatus: false,
     error: "",
     confirmingArchive: false,
@@ -389,9 +400,13 @@ function removeContact(state: ClientState): void {
 )>
   <div class="work-clients-client stack is-xl">
     <div class="stack is-sm">
-      <PageHeader label="Client" title={state.client.name} backHref={links.clients} backText="Clients">
-        <Badge e:if={isActive(state.client)} slot="badge" variant="success" dot>Active</Badge>
-        <Badge e:else slot="badge" variant="neutral">Archived</Badge>
+      <PageHeader
+        label={capitalized(data.words.client)}
+        title={state.client.name}
+        backHref={links.clients}
+        backText={capitalized(data.words.clients)}
+      >
+        <ClientBadge slot="badge" status={state.client.status} lifecycle={state.client.lifecycle} />
 
         <Button e:if={data.canManage} slot="actions" onclick={() => openEdit(state)}>
           <Icon name="pencil" />
@@ -434,9 +449,37 @@ function removeContact(state: ClientState): void {
       />
     </div>
 
-    <Card title="Billing details" description="Printed at the head of an invoice.">
+    <Card title="Details">
       <CardContent>
         <DetailList columns={2}>
+          <DetailItem label="Status">
+            <NativeSelect
+              e:if={data.canManage}
+              class="work-clients-client-select"
+              size="sm"
+              value={state.lifecycle}
+              options={LIFECYCLES}
+              aria-label="Status"
+              onchange={() => changeLifecycle(state)}
+            />
+            <span e:else>{lifecycleLabel(state.client.lifecycle)}</span>
+          </DetailItem>
+          <DetailItem e:if={data.hasOwners && data.canManage} label="Owner">
+            <NativeSelect
+              class="work-clients-client-select"
+              size="sm"
+              value={state.ownerUserId}
+              options={ownerChoices(data.owners)}
+              aria-label="Owner"
+              onchange={() => changeOwner(state)}
+            />
+          </DetailItem>
+          <DetailItem
+            e:if={data.hasOwners && !data.canManage}
+            label="Owner"
+            value={ownerName(data.owners, state.client.ownerUserId)}
+            unknownLabel="No owner"
+          />
           <DetailItem
             label="Billing email"
             value={state.client.billingEmail}
@@ -449,16 +492,23 @@ function removeContact(state: ClientState): void {
             </address>
           </DetailItem>
           <DetailItem e:else label="Address" value={null} unknownLabel="No address" />
+          <DetailItem e:if={state.client.note !== null} label="Note" wide>
+            <p class="work-clients-client-note">{state.client.note ?? ""}</p>
+          </DetailItem>
         </DetailList>
       </CardContent>
     </Card>
 
     <TableFrame
-      title="Contacts"
+      title={capitalized(data.words.contacts)}
       description={contactCount(state.contacts)}
       total={emptyTotal(state.contacts.length)}
-      emptyTitle="No contacts yet"
-      emptyDescription="Add the person you send invoices to."
+      emptyTitle={`No ${data.words.contacts} yet`}
+      emptyDescription={
+        data.billing
+          ? "Add the person you send invoices to."
+          : `Add the people you talk to at this ${data.words.client}.`
+      }
     >
       <Button
         e:if={data.canManage}
@@ -468,10 +518,10 @@ function removeContact(state: ClientState): void {
         onclick={() => openAddContact(state)}
       >
         <Icon name="plus" />
-        Add contact
+        {`Add ${data.words.contact}`}
       </Button>
 
-      <Table label="Contacts" class="work-clients-client-contacts" wrap>
+      <Table label={capitalized(data.words.contacts)} class="work-clients-client-contacts" wrap>
         <table>
           <thead>
             <tr>
@@ -488,8 +538,11 @@ function removeContact(state: ClientState): void {
             <tr e:for={contact of state.contacts}>
               <TableCell>
                 <span class="cluster is-xs">
-                  {contact.name}
-                  <Badge e:if={contact.isPrimary} variant="info">Primary</Badge>
+                  <a e:if={links.contact !== null} class="link-action" href={links.contact?.(contact.id) ?? ""}>
+                    {contact.name}
+                  </a>
+                  <span e:else>{contact.name}</span>
+                  <Badge e:if={contact.isPrimary} variant="neutral">Primary</Badge>
                 </span>
               </TableCell>
               <TableCell>{contact.title ?? ""}</TableCell>
@@ -552,14 +605,32 @@ function removeContact(state: ClientState): void {
       </TableFrame>
     </section>
 
+    <div class="work-clients-client-regions">
+      <div class="work-clients-client-region"><slot name="activity"/></div>
+      <div class="work-clients-client-region"><slot name="tasks"/></div>
+    </div>
+
     <slot/>
 
-    <ClientForm form={state.form} onSaved={(client) => state.client = client} />
+    <ClientForm
+      form={state.form}
+      words={data.words}
+      billing={data.canReadAmounts}
+      owners={data.owners}
+      onSaved={(client) => show(state, client)}
+    />
+
+    <ContactForm
+      form={state.contactForm}
+      clientId={state.client.id}
+      words={data.words}
+      onSaved={(contact) => state.contacts = withContact(state.contacts, contact)}
+    />
 
     <AlertDialog
       open={state.confirmingArchive}
       title={archiveTitle(state.client)}
-      description="The client moves to the archived list with its contacts and its history. You can restore it."
+      description={archiveDescription(data)}
     >
       <AlertDialogFooter>
         <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -577,50 +648,5 @@ function removeContact(state: ClientState): void {
         <AlertDialogAction variant="danger" onclick={() => removeContact(state)}>Remove</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialog>
-
-    <Dialog open={state.contactForm.open} title={contactTitle(state.contactForm)}>
-      <form class="stack is-sm" onsubmit={() => saveContactForm(state)}>
-        <FormSection>
-          <Field label="Name" errors={state.contactForm.errors.name ?? []}>
-            <Input name="name" value={state.contactForm.name} placeholder="Ana Ruiz" required />
-          </Field>
-
-          <Field label="Title">
-            <Input name="title" value={state.contactForm.title} placeholder="Operations manager" />
-          </Field>
-
-          <FormRow>
-            <Field label="Email" errors={state.contactForm.errors.email ?? []}>
-              <Input
-                name="email"
-                type="email"
-                value={state.contactForm.email}
-                placeholder="ana@example.com"
-              />
-            </Field>
-
-            <Field label="Phone">
-              <Input name="phone" type="tel" value={state.contactForm.phone} />
-            </Field>
-          </FormRow>
-
-          <Label>
-            <Checkbox name="isPrimary" checked={state.contactForm.isPrimary} />
-            Primary contact
-          </Label>
-        </FormSection>
-
-        <p class="work-clients-client-error" role="alert">{state.contactForm.error}</p>
-
-        <DialogFooter>
-          <DialogClose>
-            <Button>Cancel</Button>
-          </DialogClose>
-          <Button type="submit" variant="primary" loading={state.contactForm.saving}>
-            {contactSaveLabel(state.contactForm)}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Dialog>
   </div>
 </Client>

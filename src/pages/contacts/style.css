@@ -1,0 +1,21 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* A filter or a page link opens the page at the list. The space above it
+     keeps the list clear of the top of the window. */
+  .work-clients-contacts-list {
+    scroll-margin-block-start: var(--space-4);
+  }
+
+  /* An email address has no space to wrap at, so it breaks where it must. */
+  .work-clients-contacts-table td {
+    overflow-wrap: anywhere;
+  }
+
+  /* Why an export was refused, on its own line under the header. */
+  .work-clients-contacts-error {
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+}
