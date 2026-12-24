@@ -6,7 +6,7 @@
 
   package: {
     peerDependencies: {
-      "@elements/app": ">=0.34.0",
+      "@elements/app": ">=0.35.0",
       "@elements/ui": ">=0.30.0",
     },
 

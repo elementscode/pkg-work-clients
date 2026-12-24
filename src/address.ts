@@ -1,8 +1,10 @@
 /*
  * The package's one check of an email address. It is not exported from the
- * package. When the installed @elements/app exports isEmailAddress, the
- * body of the function below becomes a call of it.
+ * package. It calls isEmailAddress of @elements/app, and then requires the
+ * bare address with no name and a dot after the `@`.
  */
+
+import { isEmailAddress as isOneAddress } from "@elements/app";
 
 /** The most characters an email address has. */
 export const EMAIL_ADDRESS_MAX_LENGTH = 254;
@@ -29,7 +31,10 @@ export function isEmailAddress(value: unknown): value is string {
     return false;
   }
 
-  if (NOT_IN_AN_ADDRESS.test(value)) {
+  // The app's check says the text is one mailbox, which may have a name:
+  // `Ana <ana@example.com>`. This package stores the bare address, so the
+  // text is also an address with nothing around it.
+  if (!isOneAddress(value) || NOT_IN_AN_ADDRESS.test(value)) {
     return false;
   }
 
