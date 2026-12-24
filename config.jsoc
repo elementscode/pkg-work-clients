@@ -3,6 +3,9 @@
   description: "Clients and contacts for a service business or a sales team. It tracks each client's contacts, owner and stage from lead to customer, with CSV import and export.",
   keywords: ["crm", "customer relationship management", "companies", "people", "contacts", "leads", "directory", "csv import"],
   version: "0.1.0",
+  engines: {
+    elements: ">=0.39.0-0",
+  },
 
   package: {
     peerDependencies: {
