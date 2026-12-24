@@ -86,10 +86,10 @@ export interface WorkClientsHooks {
   currentUserId?: () => string | null | Promise<string | null>;
 
   /**
-   * createLead() was called. `lead.created` is false when the person's
-   * email was already a contact's of an active lead. `lead.match` is a
-   * client of the business the lead may belong to, which the lead did not
-   * join. It is called inside createLead's
+   * createLead() added a lead: `lead.client` and `lead.contact` are the new
+   * client and its contact. `lead.match` is a stored client the lead may
+   * belong to, by the company's name or the person's email, to which
+   * nothing was written. It is called inside createLead's
    * `db.tx()`, so an app can write the note to its own timeline or send
    * someone an email, and a throw undoes the lead.
    */

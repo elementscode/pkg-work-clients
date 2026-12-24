@@ -62,6 +62,28 @@ function stored(): string[] {
   `.all().map((row) => row.line);
 }
 
+/* The owner staff give a stored lead. */
+const OWNER = "66666666-6666-4666-8666-666666666666";
+
+/* A client's whole row and the whole rows of its contacts, as text, so a
+   write of any column to either is seen. */
+function rowsOf(clientId: string): string[] {
+  const client = db.query<{ line: string }>`
+    select to_jsonb(c)::text as line
+    from workClients.clients c
+    where c.id = ${clientId}
+  `.all();
+
+  const contacts = db.query<{ line: string }>`
+    select to_jsonb(p)::text as line
+    from workClients.contacts p
+    where p.clientId = ${clientId}
+    order by p.id
+  `.all();
+
+  return [...client, ...contacts].map((row) => row.line);
+}
+
 /* A customer of the business with a primary contact, added by staff. */
 function customer(name: string, lifecycle: ClientLifecycle = ClientLifecycle.Customer) {
   staff();
@@ -120,46 +142,76 @@ test("leads", () => {
     equal(lead.note, "We need forty seats by March.");
   });
 
-  test("a second lead with the email of a lead's contact, whatever its capitals, adds nothing and the hook is given the first", () => {
+  test("a stranger who sends a stored lead's exact name writes nothing to that lead and is a new lead with the match", () => {
+    staff();
+
+    const lead = saveClient({ name: "Lead Harbor Co", lifecycle: ClientLifecycle.Lead, ownerUserId: OWNER, note: "Met at the fair." });
+    const contact = saveContact({ clientId: lead.id, name: "Ana Ruiz", email: "ana@lead-harbor.example", isPrimary: true });
+    const bare = saveClient({ name: "Lead Bare Co", lifecycle: ClientLifecycle.Lead });
+    const before = [rowsOf(lead.id), rowsOf(bare.id)];
+
     publicOnly();
+    createLead({ company: "Lead Harbor Co", name: "Cy Novak", email: "cy@lead-stranger.example", note: "Add me." });
+    createLead({ company: "LEAD BARE CO", name: "Di Okoro", email: "di@lead-stranger.example" });
 
-    createLead({ company: "Lead Harbor Co", name: "Ana Ruiz", email: "ana@lead-harbor.example" });
+    equal([rowsOf(lead.id), rowsOf(bare.id)], before, "the stored leads and their contacts are as they were");
+    equal(listContacts(lead.id).map((each) => each.id), [contact.id]);
+    equal(listContacts(bare.id), []);
 
-    const before = stored();
+    equal(told.map((each) => [each.created, each.client.name, each.client.lifecycle, each.contact.isPrimary]), [
+      [true, "Lead Harbor Co (cy@lead-stranger.example)", ClientLifecycle.Lead, true],
+      [true, "LEAD BARE CO (di@lead-stranger.example)", ClientLifecycle.Lead, true],
+    ]);
 
-    createLead({ company: "Lead Other Co", name: "Ana R.", email: "ANA@Lead-Harbor.example", note: "Writing again." });
-
-    equal(told.map((lead) => lead.created), [true, false], "the onLead hook is told of both");
-    equal(told[1].client.id, told[0].client.id);
-    equal(told[1].contact.id, told[0].contact.id);
-    equal(told[1].note, "Writing again.");
-    equal(told[1].match, null);
-    equal(stored(), before);
-    equal(stored(), ["Lead Harbor Co | active | lead | - | Ana Ruiz ana@lead-harbor.example true"]);
+    equal(told.map((each) => [each.match?.client.id, each.match?.contact]), [[lead.id, null], [bare.id, null]]);
+    equal(told.map((each) => each.contact.clientId), told.map((each) => each.client.id));
+    equal(told[0].client.ownerUserId, null, "the new lead has no owner");
+    assert(told[0].client.id !== lead.id && told[1].client.id !== bare.id, "each is a client of its own");
   });
 
-  test("a lead with the name of a stored lead joins it as a contact that is not primary, also when the lead has no primary contact", () => {
+  test("a stranger who sends the email of a stored lead's contact, whatever its capitals, writes nothing to that lead and is a new lead with the match", () => {
+    staff();
+
+    const lead = saveClient({ name: "Lead Harbor Co", lifecycle: ClientLifecycle.Lead, ownerUserId: OWNER, note: "Met at the fair." });
+    const contact = saveContact({ clientId: lead.id, name: "Ana Ruiz", email: "ana@lead-harbor.example", isPrimary: true });
+    const before = rowsOf(lead.id);
+
+    publicOnly();
+    createLead({ company: "Lead Other Co", name: "Ana R.", email: "ANA@Lead-Harbor.example", note: "Writing again." });
+    createLead({ company: "Lead Harbor Co", name: "Ana Ruiz", email: "ana@lead-harbor.example" });
+
+    equal(rowsOf(lead.id), before, "the stored lead and its contact are as they were");
+
+    equal(told.map((each) => [each.created, each.client.name, each.note]), [
+      [true, "Lead Other Co (ANA@Lead-Harbor.example)", "Writing again."],
+      [true, "Lead Harbor Co (ana@lead-harbor.example)", null],
+    ]);
+
+    for (const each of told) {
+      equal([each.match?.client.id, each.match?.contact?.id], [lead.id, contact.id]);
+      assert(each.client.id !== lead.id && each.contact.id !== contact.id, "the lead is a client and a contact of its own");
+      equal(listContacts(each.client.id).map((person) => person.id), [each.contact.id]);
+    }
+
+    equal(leadClients().length, 3);
+  });
+
+  test("the same form sent twice is two leads, and the second names the first as its match", () => {
     publicOnly();
     createLead({ company: "Lead Harbor Co", name: "Ana Ruiz", email: "ana@lead-harbor.example", note: "First." });
 
-    staff();
+    const before = stored();
 
-    const bare = saveClient({ name: "Lead Bare Co", lifecycle: ClientLifecycle.Lead });
+    createLead({ company: "Lead Harbor Co", name: "Ana Ruiz", email: "ana@lead-harbor.example", note: "Second." });
 
-    publicOnly();
-    createLead({ company: "lead harbor co", name: "Cy Novak", email: "cy@lead-harbor.example", note: "Second." });
-    createLead({ company: "LEAD BARE CO", name: "Di Okoro", email: "di@lead-bare.example" });
-
-    equal(told.map((lead) => [lead.created, lead.match, lead.contact.isPrimary]), [
-      [true, null, false],
-      [true, null, false],
-    ]);
-
-    equal(told[1].client.id, bare.id);
+    equal(told.map((each) => each.created), [true, true]);
+    equal(told[1].match?.client.id, told[0].client.id);
+    equal(told[1].match?.contact?.id, told[0].contact.id);
+    equal(stored().filter((line) => line.startsWith("Lead Harbor Co |")), before, "the first lead is as it was");
 
     equal(stored(), [
-      "Lead Bare Co | active | lead | - | Di Okoro di@lead-bare.example false",
-      "Lead Harbor Co | active | lead | First. | Ana Ruiz ana@lead-harbor.example true, Cy Novak cy@lead-harbor.example false",
+      "Lead Harbor Co | active | lead | First. | Ana Ruiz ana@lead-harbor.example true",
+      "Lead Harbor Co (ana@lead-harbor.example) | active | lead | Second. | Ana Ruiz ana@lead-harbor.example true",
     ]);
   });
 
@@ -241,10 +293,11 @@ test("leads", () => {
     // The same person with another company's name, and with none.
     createLead({ company: "Lead Elsewhere Co", name: "Ben Okafor", email: "ben@lead-known.example" });
 
-    equal(told[1].created, false, "the second enquiry finds the lead the first one added");
-    equal(told[1].client.id, lead.client.id);
+    equal(told[1].created, true, "the second enquiry is a lead of its own too");
+    equal(told[1].client.name, "Lead Elsewhere Co (ben@lead-known.example)");
+    equal(told[1].match?.contact?.id, contact.id);
     equal(stored().filter((line) => line.startsWith("Lead Known Co |")), before);
-    equal(leadClients().length, 2);
+    equal(leadClients().length, 3);
   });
 
   test("an enquiry from a customer's contact after its own lead became a customer is a new lead again", () => {

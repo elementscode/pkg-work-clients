@@ -107,7 +107,7 @@ test("two people on one client", () => {
     }
   });
 
-  test("a public form sent several times at once with one email adds one client and one contact", async () => {
+  test("a public form sent several times at once with one email adds a client and a contact for each, each with a name of its own", async () => {
     const told: Lead[] = [];
 
     configure({}, {
@@ -129,15 +129,20 @@ test("two people on one client", () => {
 
       equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
       equal(told.length, 4);
-      equal(told.filter((lead) => lead.created).length, 1, "one call adds the lead");
-      equal(new Set(told.map((lead) => lead.contact.id)).size, 1, "every call finds the one contact");
-      equal(listContacts(told[0].client.id).length, 1);
+      equal(told.filter((lead) => lead.created).length, 4, "every call adds a lead");
+      equal(new Set(told.map((lead) => lead.client.id)).size, 4, "each lead is a client of its own");
+      equal(new Set(told.map((lead) => lead.client.name.toLowerCase())).size, 4, "no two have one name");
+      equal(told.filter((lead) => lead.match === null).length, 1, "every lead but the first names a match");
+
+      for (const lead of told) {
+        equal(listContacts(lead.client.id).map((contact) => contact.id), [lead.contact.id]);
+      }
     } finally {
       cleanUp("Race Lead Co");
     }
   });
 
-  test("two leads at once from one new company, with two emails, join one client", async () => {
+  test("two leads at once from one new company, with two emails, are two clients, and the second names the first as its match", async () => {
     const told: Lead[] = [];
 
     configure({}, {
@@ -158,12 +163,15 @@ test("two people on one client", () => {
 
       equal(outcomes.filter((outcome) => outcome.error !== null).length, 0, "no call fails");
       equal(told.length, 2);
-      equal(told[0].client.id, told[1].client.id, "both people are at the one client");
+      assert(told[0].client.id !== told[1].client.id, "each person is at a client of their own");
+      equal(told.map((lead) => lead.match?.client.id ?? null), [null, told[0].client.id]);
+      equal(told[0].client.name, company);
 
-      const contacts = listContacts(told[0].client.id);
+      for (const lead of told) {
+        const contacts = listContacts(lead.client.id);
 
-      equal(contacts.map((contact) => contact.name).sort(), ["Ana Ruiz", "Ben Okafor"]);
-      equal(contacts.filter((contact) => contact.isPrimary).length, 1, "one of them is the primary contact");
+        equal(contacts.map((contact) => [contact.id, contact.isPrimary]), [[lead.contact.id, true]]);
+      }
     } finally {
       cleanUp("Race Lead Co");
     }
