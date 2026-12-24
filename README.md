@@ -132,35 +132,34 @@ main();
 ## Exports
 
 Each function is exported from `@elements/work-clients`. An `@rpc` function
-asks the `authorize` hook for the action named. A server function asks for
-none, except `createLead`.
+asks the `authorize` hook for the action named.
 
-| Function | Result |
-|---|---|
-| `saveClient(input: NewClient): Client` | `@rpc`, Manage. Adds a client, or with `input.id`, changes that client. A `NewClient` is `{ name: "North Mill" }` with the optional `id`, `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country`, `defaultRateCents`, `paymentTermsDays`, `userId`, `lifecycle`, `ownerUserId` and `note`. Throws a `ValidationError` with a message for each wrong field. |
-| `archiveClient(id)`, `restoreClient(id): Client` | `@rpc`, Manage. Sets the client's status to `archived` or `active`. The package has no function that deletes a client. |
-| `setLifecycle(id, lifecycle: ClientLifecycle): Client` | `@rpc`, Manage. |
-| `setOwner(id, ownerUserId: string \| null): Client` | `@rpc`, Manage. The owner is the id of one of the app's users. |
-| `markCustomer(id: string): Client` | Sets the client's lifecycle to `customer`. An app calls it when the client's first deal is won. For a client whose lifecycle is `customer` already it writes nothing and does not call `onSaved`. |
-| `saveContact(input: NewContact): Contact` | `@rpc`, Manage. Adds a contact, or with `input.id`, changes that contact. A `NewContact` is `{ clientId, name: "Ana Ruiz" }` with the optional `id`, `title`, `email`, `phone` and `isPrimary`. A contact saved with `isPrimary: true` becomes the client's one primary contact. |
-| `deleteContact(id: string): void` | `@rpc`, Manage. |
-| `exportClients(request)`, `exportContacts(request): string` | `@rpc`, Export. The text of a CSV file of every client or contact that `{ filter?, query?, owner? }` lists. `importFile` reads both files. |
-| `previewImport(file: File, request: ImportRequest): ImportPreview` | `@rpc`, Import. Reads a CSV file and returns its columns with the field each matches, its first rows, and the counts of what an import adds, already has and leaves out. Writes nothing. |
-| `importFile(file: File, request: ImportRequest): ImportResult` | `@rpc`, Import. Adds each client the app does not have by name and each person it does not have by email, in one database transaction. |
-| `createLead(input: NewLead): Lead` | Asks `authorize` for CreateLead. For an app's public form: `{ company?, name, email, note? }` adds a client with the `lead` lifecycle and the person as its contact, and returns `{ client, contact, created, note }`. When a contact has the email already, nothing is added and `created` is false. |
-| `sample(options?): { companies: number; people: number }` | Sample data. `options` is `{ companies: 60, months: 12, owners: [], today }`, where `owners` are user ids and `today` is a day such as `"2026-12-24"`. A second call adds nothing. Throws a `ForbiddenError` on a deploy machine. |
-| `listClients(filter?: { status?: ClientStatus }): Client[]` | The clients by name. |
-| `listClientsPage(filter, limit, offset): { clients: Client[]; total: number }` | One page of the clients by name. `filter` is `{ status?, lifecycle?, query?, ownerUserId?, unowned? }`. |
-| `listContactsPage(filter, limit, offset): { contacts: ContactRow[]; total: number }` | One page of the contacts of clients that are not archived, by name, each with `clientName`, `clientLifecycle` and `ownerUserId`. `filter` is `{ query?, ownerUserId?, unowned? }`. |
-| `findClient(id): Client`, `findContact(id): Contact` | Throws a `NotFoundError` when no row has the id. |
-| `findClientByUserId(userId: string): Client \| null` | The client the user signs in as. The app creates the user and saves its id as the client's `userId`. |
-| `listContacts(clientId: string): Contact[]` | The primary contact first, then by name. |
-| `clientsByIds(ids: string[]): ClientSummary[]` | `{ id, name, city, region, status, lifecycle, ownerUserId }` for each id, in one query. |
-| `contactsByIds(ids: string[]): ContactSummary[]` | `{ id, name, title, email, phone, clientId, clientName }` for each id, in one query. |
-| `searchClients(text, limit?): ClientSummary[]` | The clients that are not archived whose name holds the text, 20 at most. |
-| `searchContacts(text, { clientId?, limit? }): ContactSummary[]` | The contacts whose name or email holds the text. |
-| `clientRateCents(clientId: string): number` | The client's `defaultRateCents`. |
-| `clientOptions(): ClientOption[]` | The active clients by name, each `{ id, name, defaultRateCents }`. |
+| Function | Result | Access |
+|---|---|---|
+| `saveClient(input: NewClient): Client` | `@rpc`, Manage. Adds a client, or with `input.id`, changes that client. A `NewClient` is `{ name: "North Mill" }` with the optional `id`, `billingEmail`, `addressLine1`, `addressLine2`, `city`, `region`, `postalCode`, `country`, `defaultRateCents`, `paymentTermsDays`, `userId`, `lifecycle`, `ownerUserId` and `note`. Throws a `ValidationError` with a message for each wrong field. | checks access itself |
+| `archiveClient(id)`, `restoreClient(id): Client` | `@rpc`, Manage. Sets the client's status to `archived` or `active`. The package has no function that deletes a client. | checks access itself |
+| `setLifecycle(id, lifecycle: ClientLifecycle): Client` | `@rpc`, Manage. | checks access itself |
+| `setOwner(id, ownerUserId: string \| null): Client` | `@rpc`, Manage. The owner is the id of one of the app's users. | checks access itself |
+| `markCustomer(id: string): Client` | Sets the client's lifecycle to `customer`. An app calls it when the client's first deal is won. For a client whose lifecycle is `customer` already it writes nothing and does not call `onSaved`. | the caller authorizes |
+| `saveContact(input: NewContact): Contact` | `@rpc`, Manage. Adds a contact, or with `input.id`, changes that contact. A `NewContact` is `{ clientId, name: "Ana Ruiz" }` with the optional `id`, `title`, `email`, `phone` and `isPrimary`. A contact saved with `isPrimary: true` becomes the client's one primary contact. | checks access itself |
+| `deleteContact(id: string): void` | `@rpc`, Manage. | checks access itself |
+| `exportClients(request)`, `exportContacts(request): string` | `@rpc`, Export. The text of a CSV file of every client or contact that `{ filter?, query?, owner? }` lists. `importFile` reads both files. | checks access itself |
+| `previewImport(file: File, request: ImportRequest): ImportPreview` | `@rpc`, Import. Reads a CSV file and returns its columns with the field each matches, its first rows, and the counts of what an import adds, already has and leaves out. Writes nothing. | checks access itself |
+| `importFile(file: File, request: ImportRequest): ImportResult` | `@rpc`, Import. Adds each client the app does not have by name and each person it does not have by email, in one database transaction. | checks access itself |
+| `createLead(input: NewLead): Lead` | Asks `authorize` for CreateLead. For an app's public form: `{ company?, name, email, note? }` adds a client with the `lead` lifecycle and the person as its contact, and returns `{ client, contact, created, note }`. When a contact has the email already, nothing is added and `created` is false. | checks access itself |
+| `sample(options?): { companies: number; people: number }` | Sample data. `options` is `{ companies: 60, months: 12, owners: [], today }`, where `owners` are user ids and `today` is a day such as `"2026-12-24"`. A second call adds nothing. Throws a `ForbiddenError` on a deploy machine. | the caller authorizes |
+| `listClients(filter?: { status?: ClientStatus }): Client[]` | The clients by name. | the caller authorizes |
+| `listClientsPage(filter, limit, offset): { clients: Client[]; total: number }` | One page of the clients by name. `filter` is `{ status?, lifecycle?, query?, ownerUserId?, unowned? }`. | the caller authorizes |
+| `listContactsPage(filter, limit, offset): { contacts: ContactRow[]; total: number }` | One page of the contacts of clients that are not archived, by name, each with `clientName`, `clientLifecycle` and `ownerUserId`. `filter` is `{ query?, ownerUserId?, unowned? }`. | the caller authorizes |
+| `findClient(id): Client`, `findContact(id): Contact` | Throws a `NotFoundError` when no row has the id. | the caller authorizes |
+| `findClientByUserId(userId: string): Client \| null` | The client the user signs in as. The app creates the user and saves its id as the client's `userId`. | the caller authorizes |
+| `listContacts(clientId: string): Contact[]` | The primary contact first, then by name. | the caller authorizes |
+| `clientsByIds(ids: string[]): ClientSummary[]` | `{ id, name, city, region, status, lifecycle, ownerUserId }` for each id, in one query. | the caller authorizes |
+| `contactsByIds(ids: string[]): ContactSummary[]` | `{ id, name, title, email, phone, clientId, clientName }` for each id, in one query. | the caller authorizes |
+| `searchClients(text, limit?): ClientSummary[]` | The clients that are not archived whose name holds the text, 20 at most. | the caller authorizes |
+| `searchContacts(text, { clientId?, limit? }): ContactSummary[]` | The contacts whose name or email holds the text. | the caller authorizes |
+| `clientRateCents(clientId: string): number` | The client's `defaultRateCents`. | the caller authorizes |
+| `clientOptions(): ClientOption[]` | The active clients by name, each `{ id, name, defaultRateCents }`. | the caller authorizes |
 
 An import takes a file of 2 MB at most and refuses a larger one with a
 sentence. The file's first row is its headings, and its fields are separated
