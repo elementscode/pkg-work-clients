@@ -1,5 +1,6 @@
 import { NotFoundError, Sql, db, sql, validate } from "@elements/app";
 import {
+  allowed,
   authorize,
   readAmounts,
   readCurrentUserId,
@@ -550,7 +551,11 @@ export function saveClient(input: NewClient): Client {
   // client signs in as is not one of them: linkUser() sets it on the server.
   const sent = input ?? ({} as NewClient);
 
-  return storeClient({
+  // A person who may not see rates does not set the rate or the terms: the
+  // client keeps what it has, and a new client gets a rate of 0 and 30 days.
+  const billing = allowed(WorkClientsAction.ReadAmounts, stored);
+
+  const saved = storeClient({
     id: sent.id,
     name: sent.name,
     billingEmail: sent.billingEmail,
@@ -560,12 +565,21 @@ export function saveClient(input: NewClient): Client {
     region: sent.region,
     postalCode: sent.postalCode,
     country: sent.country,
-    defaultRateCents: sent.defaultRateCents,
-    paymentTermsDays: sent.paymentTermsDays,
+    defaultRateCents: billing ? sent.defaultRateCents : undefined,
+    paymentTermsDays: billing ? sent.paymentTermsDays : undefined,
     lifecycle: sent.lifecycle,
     ownerUserId: sent.ownerUserId,
     note: sent.note,
   });
+
+  return billing ? saved : clientWithoutRate(saved);
+}
+
+/* A client as an @rpc function returns it to the browser: with its rate
+   for a person the authorize hook allows ReadAmounts, and with a rate of 0
+   for every other person, as the pages give it. */
+function clientReply(client: Client): Client {
+  return allowed(WorkClientsAction.ReadAmounts, client) ? client : clientWithoutRate(client);
 }
 
 /**
@@ -633,7 +647,7 @@ export function setStatus(id: string, status: ClientStatus): Client {
 export function archiveClient(id: string): Client {
   authorize(WorkClientsAction.Manage, storedClient(id));
 
-  return setStatus(id, ClientStatus.Archived);
+  return clientReply(setStatus(id, ClientStatus.Archived));
 }
 
 /**
@@ -645,7 +659,7 @@ export function archiveClient(id: string): Client {
 export function restoreClient(id: string): Client {
   authorize(WorkClientsAction.Manage, storedClient(id));
 
-  return setStatus(id, ClientStatus.Active);
+  return clientReply(setStatus(id, ClientStatus.Active));
 }
 
 /* Writes a lifecycle to a client that has another one. Returns the client,
@@ -685,7 +699,7 @@ export function setLifecycle(id: string, lifecycle: ClientLifecycle): Client {
     throw new NotFoundError("No lifecycle has that name.");
   }
 
-  return writeLifecycle(id, lifecycle);
+  return clientReply(writeLifecycle(id, lifecycle));
 }
 
 /**
@@ -725,7 +739,7 @@ export function setOwner(id: string, ownerUserId: string | null): Client {
 
   findClient(id);
 
-  return db.tx(() => {
+  const saved = db.tx(() => {
     db.query`
       update workClients.clients
       set ownerUserId = ${owner}::uuid
@@ -734,6 +748,8 @@ export function setOwner(id: string, ownerUserId: string | null): Client {
 
     return reportSaved(findClient(id));
   });
+
+  return clientReply(saved);
 }
 
 /* The columns of a contact, read from workClients.contacts as p. */

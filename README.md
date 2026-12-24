@@ -315,7 +315,7 @@ The app's section is `workClients: { currency: "USD" }`, passed as
 |---|---|
 | `Read` | The `load` of the clients, client, contacts and contact pages. |
 | `Manage` | `saveClient`, `archiveClient`, `restoreClient`, `setLifecycle`, `setOwner`, `saveContact`, `deleteContact`. Without it the templates leave out each control that changes a client or a contact. |
-| `ReadAmounts` | No function. A page's `load` asks for it after `Read`. Without it each client's `defaultRateCents` is 0, the `amounts` hook is not called and the templates draw no rate and no amount. |
+| `ReadAmounts` | No function. A page's `load` asks for it after `Read`, and each `@rpc` function that returns a client asks for it after `Manage`. Without it each client's `defaultRateCents` is 0 in the page's data and in the function's reply, the `amounts` hook is not called, the templates draw no rate and no amount, and `saveClient` keeps the client's stored rate and payment terms. |
 | `Export` | `exportClients`, `exportContacts`. Without it the pages have no Export button. |
 | `Import` | The `load` of the import page, `previewImport`, `importFile`. |
 | `CreateLead` | `createLead`. An app allows it for a visitor who is not signed in and allows that visitor nothing else. |

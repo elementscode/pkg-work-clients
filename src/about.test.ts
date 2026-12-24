@@ -197,7 +197,13 @@ test("about", () => {
   test("setOwner asks about the stored owner and again about the new one, and so does a saveClient that changes the owner", () => {
     const made = ground();
     const asked: [WorkClientsAction, WorkClientsRequest][] = [];
-    const owners = (): (string | null)[] => asked.map(([, about]) => about.client?.ownerUserId ?? null);
+    // The owners Manage was asked about. Each function also asks for
+    // ReadAmounts, to decide whether its reply holds the rate.
+    const owners = (): (string | null)[] => {
+      return asked
+        .filter(([action]) => action === WorkClientsAction.Manage)
+        .map(([, about]) => about.client?.ownerUserId ?? null);
+    };
 
     recording(asked);
 

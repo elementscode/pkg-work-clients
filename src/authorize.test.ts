@@ -358,6 +358,39 @@ test("authorize", () => {
     equal(one.amounts, null);
   });
 
+  test("the reply of each @rpc function that returns a client has the rate only for a person who may ReadAmounts", () => {
+    configure({}, { authorize: () => true });
+
+    const client = saveClient({ name: "Elm Dental", defaultRateCents: 12300, paymentTermsDays: 45 });
+
+    const replies = (): Record<string, number> => ({
+      saveClient: saveClient({ id: client.id, name: "Elm Dental", defaultRateCents: 99900, paymentTermsDays: 1 })
+        .defaultRateCents,
+      archiveClient: archiveClient(client.id).defaultRateCents,
+      restoreClient: restoreClient(client.id).defaultRateCents,
+      setLifecycle: setLifecycle(client.id, ClientLifecycle.Prospect).defaultRateCents,
+      setOwner: setOwner(client.id, null).defaultRateCents,
+    });
+
+    configure({}, { authorize: (action) => action !== WorkClientsAction.ReadAmounts });
+
+    equal(replies(), { saveClient: 0, archiveClient: 0, restoreClient: 0, setLifecycle: 0, setOwner: 0 });
+    equal(findClient(client.id).defaultRateCents, 12300, "a person who may not see the rate does not set it");
+    equal(findClient(client.id).paymentTermsDays, 45);
+    equal(saveClient({ name: "Fir Legal", defaultRateCents: 5000 }).defaultRateCents, 0);
+    equal(listClients().find((each) => each.name === "Fir Legal")?.defaultRateCents, 0);
+
+    configure({}, { authorize: () => true });
+
+    equal(replies(), {
+      saveClient: 99900,
+      archiveClient: 99900,
+      restoreClient: 99900,
+      setLifecycle: 99900,
+      setOwner: 99900,
+    });
+  });
+
   test("a hook that takes no argument allows every action", () => {
     let asked = 0;
 
@@ -374,8 +407,9 @@ test("authorize", () => {
     }
 
     // The clients load asks for Read, ReadAmounts, Manage, Export and Import,
-    // and each of the four other calls asks for its own action.
-    equal(asked, 9);
+    // each of the four other calls asks for its own action, and saveClient
+    // asks for ReadAmounts too, to decide whether it takes and returns a rate.
+    equal(asked, 10);
   });
 
   test("a hook that refuses ReadAmounts leaves rates and amounts out of both loads and both pages", () => {
