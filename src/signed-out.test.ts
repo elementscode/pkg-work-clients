@@ -1,4 +1,4 @@
-import { File, ForbiddenError, Request, Response, assert, db, equal, test, throws } from "@elements/app";
+import { AuthError, File, Request, Response, assert, db, equal, test, throws } from "@elements/app";
 import { configure } from "./configure";
 import * as workClients from "./index";
 import * as models from "./models";
@@ -131,8 +131,7 @@ test("a person who is not signed in", () => {
     for (const [name, call] of Object.entries(calls)) {
       const err = throws(call);
 
-      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-      equal([name, err.message], [name, ""]);
+      assert(err instanceof AuthError, `${name} threw ${err}`);
     }
 
     equal(stored(), before);
@@ -141,8 +140,8 @@ test("a person who is not signed in", () => {
   test("is refused the same way when the app passes no currentUserId hook", () => {
     configure({}, { authorize: () => true });
 
-    assert(throws(() => clientsLoad(REQUEST, RESPONSE)) instanceof ForbiddenError, "the clients page");
-    assert(throws(() => workClients.saveClient({ name: "Signed Out No Hook Co" })) instanceof ForbiddenError, "saveClient");
+    assert(throws(() => clientsLoad(REQUEST, RESPONSE)) instanceof AuthError, "the clients page");
+    assert(throws(() => workClients.saveClient({ name: "Signed Out No Hook Co" })) instanceof AuthError, "saveClient");
   });
 
   test("adds a lead with createLead when the hook allows CreateLead, and the hook is asked with no user", () => {

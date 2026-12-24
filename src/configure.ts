@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@elements/app";
+import { AuthError, ForbiddenError } from "@elements/app";
 import {
   Client,
   ClientAmounts,
@@ -138,7 +138,8 @@ function redirected(name: string): Error {
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
- * ForbiddenError. The hook's promise is waited for, and an error the hook
+ * ForbiddenError, and nobody signed in is an AuthError for every action
+ * but CreateLead. The hook's promise is waited for, and an error the hook
  * throws is thrown on unchanged. `client` is the stored client the request
  * reads or changes, which the caller read by its id, or null for a request
  * about no stored client. The hook is given it with the current user's id.
@@ -160,9 +161,11 @@ export async function authorizeAsync(action: WorkClientsAction, client: Client |
 
   const about: WorkClientsRequest = { userId: await readCurrentUserIdAsync(), client };
 
-  // Nobody is signed in: the package refuses, and the hook is not asked.
+  // Nobody is signed in: the package refuses with the error a missing sign
+  // in gives, which the app answers with its sign-in page, and the hook is
+  // not asked.
   if (about.userId === null && !PUBLIC_ACTIONS.includes(action)) {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   const answer: unknown = await hooks.authorize(action, about);
@@ -188,7 +191,7 @@ export function allowed(action: WorkClientsAction, client: Client | null = null)
 
     return true;
   } catch (err) {
-    if (err instanceof ForbiddenError) {
+    if (err instanceof ForbiddenError || err instanceof AuthError) {
       return false;
     }
 

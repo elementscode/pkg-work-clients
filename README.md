@@ -223,7 +223,7 @@ Each hook may return a promise, and the package awaits it.
 | `amounts` | `(clientId?: string) => ClientAmounts[] \| Promise<ClientAmounts[]>` | Returns `{ clientId, owedCents, unbilledCents }` for each client, or for the one client with a `clientId`. A client with no row shows a dash and is left out of the totals. |
 | `sections` | `(client: Client) => ClientSection[] \| Promise<ClientSection[]>` | The cards the client page shows after the contacts. |
 | `users` | `() => { id: string; name: string }[]` | The app's users who can own a client. With it the pages show an owner column, an owner filter and an owner select. |
-| `currentUserId` | `() => string \| null` | The id of the signed-in user, or `null` for nobody. With `null`, and with no hook, the package throws a `ForbiddenError` for every action but `CreateLead` and does not ask `authorize`. The user is also who "Mine" in the owner filter lists. |
+| `currentUserId` | `() => string \| null` | The id of the signed-in user, or `null` for nobody. With `null`, and with no hook, the package throws an `AuthError` for every action but `CreateLead` and does not ask `authorize`. The user is also who "Mine" in the owner filter lists. |
 | `onSaved` | `(client: Client) => unknown` | Called after a client is added or changed, by any function, inside the same `db.tx()`. A throw undoes the write. |
 | `onLead` | `(lead: Lead) => unknown` | Called by `createLead`, inside its `db.tx()`. An app writes the note to its own timeline or sends an email. `lead` is `{ client, contact, created, note, match }`. `created` is false when a contact of an active lead had the email already. `match` is `{ client, contact }`, a stored client the lead may belong to and did not join, or `null`. |
 

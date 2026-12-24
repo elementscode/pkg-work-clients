@@ -1,4 +1,4 @@
-import { ForbiddenError, ValidationError, test, assert, equal, throws, db } from "@elements/app";
+import { AuthError, ForbiddenError, ValidationError, test, assert, equal, throws, db } from "@elements/app";
 import { configure as configurePackage } from "./configure";
 import { createLead } from "./leads";
 import { Client, ClientLifecycle, Lead, NewLead, WorkClientsAction } from "./models";
@@ -334,7 +334,7 @@ test("leads", () => {
     publicOnly();
     createLead({ name: "Lead Allowed", email: "allowed@lead.example" });
 
-    assert(throws(() => saveClient({ name: "Lead Sneak Co" })) instanceof ForbiddenError, "Manage is still refused");
+    assert(throws(() => saveClient({ name: "Lead Sneak Co" })) instanceof AuthError, "Manage is still refused");
     equal(leadClients().length, 1);
   });
 

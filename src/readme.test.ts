@@ -1,4 +1,4 @@
-import { ForbiddenError, Request, Response, assert, equal, test } from "@elements/app";
+import { AuthError, ForbiddenError, Request, Response, assert, equal, test } from "@elements/app";
 import * as workClients from "./index";
 import { WorkClientsAction } from "./models";
 import clientsLoad from "./pages/clients";
@@ -106,7 +106,7 @@ async function refused(call: () => unknown): Promise<boolean> {
   try {
     await call();
   } catch (err) {
-    return err instanceof ForbiddenError;
+    return err instanceof ForbiddenError || err instanceof AuthError;
   }
 
   return false;
