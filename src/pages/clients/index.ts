@@ -13,7 +13,7 @@ import {
   lastPage,
   pageNumber,
 } from "../../models";
-import { ownerView, parseOwner, shownOf } from "../../page-options";
+import { listOwner, ownerView, shownOf } from "../../page-options";
 import {
   ClientPage,
   ClientSearch,
@@ -65,6 +65,9 @@ export interface ClientsData {
 
   /** Whose clients are listed, from the query's owner: a user's id, "me", "none", or "" for everyone's. */
   owner: string;
+
+  /** True when the app's page gave a default owner. The page's links then write "owner=" for everyone's. */
+  namesOwner: boolean;
 
   /** The page of the list, from the query's page, counted from 1. */
   page: number;
@@ -147,7 +150,8 @@ function readPage(search: ClientSearch, page: number): ClientPage {
  * customer, former, archived or all, and active when there is none), the
  * text their names hold from q, whose they are from owner, and the page
  * from page. It has a route's signature, so an app's route passes its own
- * req and res, and options for the page's words and for no billing.
+ * req and res, and options for the page's words, for no billing and for
+ * the owner the list starts on.
  *
  * @server
  */
@@ -159,7 +163,7 @@ export default function load(req: Request, res: Response, options: PageOptions =
   const owners = ownerView();
   const filter = parseFilter(req.query?.status);
   const query = text(req.query?.q);
-  const owner = parseOwner(req.query?.owner, owners);
+  const { owner, namesOwner } = listOwner(req.query?.owner, options, owners);
   const search = clientSearchOf({ filter, query, owner });
   let page = pageNumber(req.query?.page);
   let list = readPage(search, page);
@@ -180,6 +184,7 @@ export default function load(req: Request, res: Response, options: PageOptions =
     filter,
     query,
     owner,
+    namesOwner,
     page,
     pageSize: CLIENTS_PAGE_SIZE,
     total: list.total,

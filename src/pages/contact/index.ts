@@ -2,7 +2,7 @@ import { Request, Response } from "@elements/app";
 import { allowed, authorize } from "../../configure";
 import { Client, Contact, Owner, PageOptions, WorkClientsAction, Words } from "../../models";
 import { ownerView, shownOf } from "../../page-options";
-import { clientWithoutRate, findClient, findContact, listContacts } from "../../services";
+import { clientWithoutRate, findClient, findContact, listContacts, storedClientOfContact } from "../../services";
 
 /**
  * The links of the page of one contact, which the app's page passes to the
@@ -53,20 +53,26 @@ export interface ContactData {
  * @server
  */
 export default function load(req: Request, res: Response, options: PageOptions = {}): ContactData {
-  authorize(WorkClientsAction.Read);
+  const id = String(req.params?.id ?? "");
+  const stored = storedClientOfContact(id);
+
+  // The hook is asked about the stored contact's client, and about no
+  // client when no contact has the id.
+  authorize(WorkClientsAction.Read, stored);
 
   const shown = shownOf(options);
-  const contact = findContact(String(req.params?.id ?? ""));
+  const contact = findContact(id);
+  const client = stored ?? findClient(contact.clientId);
   const owners = ownerView();
 
   return {
     title: contact.name,
     words: shown.words,
     contact,
-    client: clientWithoutRate(findClient(contact.clientId)),
+    client: clientWithoutRate(client),
     others: listContacts(contact.clientId).filter((each) => each.id !== contact.id),
     owners: owners.owners,
     hasOwners: owners.hasOwners,
-    canManage: allowed(WorkClientsAction.Manage),
+    canManage: allowed(WorkClientsAction.Manage, client),
   };
 }

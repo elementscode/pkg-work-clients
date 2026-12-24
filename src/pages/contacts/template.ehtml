@@ -41,7 +41,7 @@ function countLabel(data: ContactsData): string {
 }
 
 function pageUrl(data: ContactsData, page: number): string {
-  return `${contactsQuery(data.query, page, data.owner)}#${LIST_ID}`;
+  return `${contactsQuery(data.query, page, data.owner, data.namesOwner)}#${LIST_ID}`;
 }
 
 function owner(data: ContactsData, contact: ContactRow): string {

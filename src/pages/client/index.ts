@@ -11,7 +11,14 @@ import {
   Words,
 } from "../../models";
 import { ownerView, shownOf } from "../../page-options";
-import { amountsForClient, clientWithoutRate, findClient, hasAmounts, listContacts } from "../../services";
+import {
+  amountsForClient,
+  clientWithoutRate,
+  findClient,
+  hasAmounts,
+  listContacts,
+  storedClient,
+} from "../../services";
 
 /**
  * The links of the page of one client, which the app's page passes to the
@@ -87,11 +94,16 @@ export interface ClientData {
  * @server
  */
 export default function load(req: Request, res: Response, options: PageOptions = {}): ClientData {
-  authorize(WorkClientsAction.Read);
+  const id = String(req.params?.id ?? "");
+  const stored = storedClient(id);
 
+  // The hook is asked about the stored client, and about no client when
+  // none has the id.
+  authorize(WorkClientsAction.Read, stored);
+
+  const client = stored ?? findClient(id);
   const shown = shownOf(options);
-  const canReadAmounts = shown.billing && allowed(WorkClientsAction.ReadAmounts);
-  const client = findClient(String(req.params?.id ?? ""));
+  const canReadAmounts = shown.billing && allowed(WorkClientsAction.ReadAmounts, client);
   const owners = ownerView();
 
   return {
@@ -107,6 +119,6 @@ export default function load(req: Request, res: Response, options: PageOptions =
     hasAmounts: hasAmounts(),
     sections: readSections(client),
     canReadAmounts,
-    canManage: allowed(WorkClientsAction.Manage),
+    canManage: allowed(WorkClientsAction.Manage, client),
   };
 }

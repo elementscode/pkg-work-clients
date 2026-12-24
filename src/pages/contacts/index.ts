@@ -10,7 +10,7 @@ import {
   lastPage,
   pageNumber,
 } from "../../models";
-import { ownerView, parseOwner, shownOf } from "../../page-options";
+import { listOwner, ownerView, shownOf } from "../../page-options";
 import { ContactPage, ContactSearch, contactSearchOf, listContactsPage } from "../../services";
 
 /** How many contacts one page of the list shows. */
@@ -47,6 +47,9 @@ export interface ContactsData {
 
   /** Whose clients' contacts are listed, from the query's owner: a user's id, "me", "none", or "". */
   owner: string;
+
+  /** True when the app's page gave a default owner. The page's links then write "owner=" for everyone's. */
+  namesOwner: boolean;
 
   /** The page of the list, from the query's page, counted from 1. */
   page: number;
@@ -99,7 +102,7 @@ export default function load(req: Request, res: Response, options: PageOptions =
   const shown = shownOf(options);
   const owners = ownerView();
   const query = text(req.query?.q);
-  const owner = parseOwner(req.query?.owner, owners);
+  const { owner, namesOwner } = listOwner(req.query?.owner, options, owners);
   const search = contactSearchOf({ query, owner });
   let page = pageNumber(req.query?.page);
   let list = readPage(search, page);
@@ -115,6 +118,7 @@ export default function load(req: Request, res: Response, options: PageOptions =
     words: shown.words,
     query,
     owner,
+    namesOwner,
     page,
     pageSize: CONTACTS_PAGE_SIZE,
     total: list.total,

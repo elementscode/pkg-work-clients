@@ -158,7 +158,7 @@ interface ClientsState {
 /* A page of the list as a link relative to the address the page is at:
    the query and the list's id, with no path. */
 function pageUrl(data: ClientsData, page: number): string {
-  return `${clientsQuery(data.filter, data.query, page, data.owner)}#${LIST_ID}`;
+  return `${clientsQuery(data.filter, data.query, page, data.owner, data.namesOwner)}#${LIST_ID}`;
 }
 
 /* The lifecycle a client added from this list starts with: the one the

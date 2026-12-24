@@ -59,6 +59,32 @@ export function parseOwner(value: unknown, view: OwnerView): string {
   return view.owners.some((owner) => owner.id === value) ? value : "";
 }
 
+/** Whose rows a list page shows, and whether its links name the owner. */
+export interface ListOwner {
+  /** A user's id, "me", "none", or "" for every owner. */
+  owner: string;
+
+  /**
+   * True when the app's page gave a default owner. The page's links then
+   * write "owner=" for every owner, so the default is not applied to them.
+   */
+  namesOwner: boolean;
+}
+
+/**
+ * The owner a list page shows: the one the address names with ?owner=,
+ * where an empty value is every owner, and with no ?owner= the default
+ * owner the app's page gave in its options.
+ */
+export function listOwner(value: unknown, options: PageOptions | undefined, view: OwnerView): ListOwner {
+  const byDefault = parseOwner(options?.defaultOwner, view);
+
+  return {
+    owner: value === undefined ? byDefault : parseOwner(value, view),
+    namesOwner: byDefault !== "",
+  };
+}
+
 /** The choices of a page's owner select, as NativeSelect takes them. */
 export function ownerFilterChoices(view: OwnerView): { value: string; label: string }[] {
   const choices = [{ value: "", label: "Any owner" }];

@@ -275,6 +275,48 @@ export function findClient(id: string): Client {
   return client;
 }
 
+/**
+ * The stored client with an id, for the authorize hook, or null when no
+ * client has the id. A function asks the hook about this row, read from
+ * the database, and never about the values the browser sent.
+ *
+ * @server
+ */
+export function storedClient(id: unknown): Client | null {
+  if (!isId(id)) {
+    return null;
+  }
+
+  const client = db.query<Client>`
+    select ${clientColumns()}
+    from workClients.clients c
+    where c.id = ${id}
+  `.first();
+
+  return client ?? null;
+}
+
+/**
+ * The stored client of the contact with an id, for the authorize hook, or
+ * null when no contact has the id.
+ *
+ * @server
+ */
+export function storedClientOfContact(contactId: unknown): Client | null {
+  if (!isId(contactId)) {
+    return null;
+  }
+
+  const client = db.query<Client>`
+    select ${clientColumns()}
+    from workClients.contacts p
+    join workClients.clients c on c.id = p.clientId
+    where p.id = ${contactId}
+  `.first();
+
+  return client ?? null;
+}
+
 /* The clients with the ids, in no order. */
 function clientsWithIds(ids: string[]): Client[] {
   if (ids.length === 0) {
@@ -506,7 +548,17 @@ export function storeClient(input: NewClient, at: Date | null = null): Client {
  * @rpc
  */
 export function saveClient(input: NewClient): Client {
-  authorize(WorkClientsAction.Manage);
+  const stored = storedClient(input?.id);
+
+  authorize(WorkClientsAction.Manage, stored);
+
+  const owner = input?.ownerUserId;
+
+  // A change that gives the client to another owner is asked about a
+  // second time, as the client with the owner it would have.
+  if (stored !== null && owner !== undefined && (owner || null) !== stored.ownerUserId) {
+    authorize(WorkClientsAction.Manage, { ...stored, ownerUserId: owner || null });
+  }
 
   return storeClient(input);
 }
@@ -539,7 +591,7 @@ export function setStatus(id: string, status: ClientStatus): Client {
  * @rpc
  */
 export function archiveClient(id: string): Client {
-  authorize(WorkClientsAction.Manage);
+  authorize(WorkClientsAction.Manage, storedClient(id));
 
   return setStatus(id, ClientStatus.Archived);
 }
@@ -551,7 +603,7 @@ export function archiveClient(id: string): Client {
  * @rpc
  */
 export function restoreClient(id: string): Client {
-  authorize(WorkClientsAction.Manage);
+  authorize(WorkClientsAction.Manage, storedClient(id));
 
   return setStatus(id, ClientStatus.Active);
 }
@@ -587,7 +639,7 @@ function writeLifecycle(id: string, lifecycle: ClientLifecycle): Client {
  * @rpc
  */
 export function setLifecycle(id: string, lifecycle: ClientLifecycle): Client {
-  authorize(WorkClientsAction.Manage);
+  authorize(WorkClientsAction.Manage, storedClient(id));
 
   if (parseLifecycle(lifecycle) === null) {
     throw new NotFoundError("No lifecycle has that name.");
@@ -616,12 +668,19 @@ export function markCustomer(id: string): Client {
  * @rpc
  */
 export function setOwner(id: string, ownerUserId: string | null): Client {
-  authorize(WorkClientsAction.Manage);
+  const stored = storedClient(id);
+
+  authorize(WorkClientsAction.Manage, stored);
 
   const owner = ownerUserId || null;
 
   if (owner !== null && !isId(owner)) {
     throw new NotFoundError("No user has that id.");
+  }
+
+  // The hook is asked a second time about the client with its new owner.
+  if (stored !== null && owner !== stored.ownerUserId) {
+    authorize(WorkClientsAction.Manage, { ...stored, ownerUserId: owner });
   }
 
   findClient(id);
@@ -908,7 +967,11 @@ export function storeContact(input: NewContact, at: Date | null = null): Contact
  * @rpc
  */
 export function saveContact(input: NewContact): Contact {
-  authorize(WorkClientsAction.Manage);
+  // A change is about the client the stored contact belongs to, and a new
+  // contact about the stored client it is added to.
+  const stored = input?.id ? storedClientOfContact(input.id) : storedClient(input?.clientId);
+
+  authorize(WorkClientsAction.Manage, stored);
 
   return storeContact(input);
 }
@@ -919,7 +982,7 @@ export function saveContact(input: NewContact): Contact {
  * @rpc
  */
 export function deleteContact(id: string): void {
-  authorize(WorkClientsAction.Manage);
+  authorize(WorkClientsAction.Manage, storedClientOfContact(id));
 
   if (!isId(id)) {
     throw new NotFoundError("No contact has that id.");

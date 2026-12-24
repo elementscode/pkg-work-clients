@@ -155,10 +155,30 @@ export const COMPANY_WORDS: Words = {
   contacts: "people",
 };
 
+/**
+ * What a request is about, for the app's authorize hook. userId is the
+ * current user's id from the currentUserId hook, or null. client is the
+ * stored client, read by its id, for a request that reads or changes one
+ * client or one of its contacts. It is null for a request about no stored
+ * client: a new client, a list, an export, an import and createLead.
+ */
+export interface WorkClientsRequest {
+  userId: string | null;
+  client: Client | null;
+}
+
 /** What an app's page decides about a page of the package. */
 export interface PageOptions {
   /** The nouns the page uses. CLIENT_WORDS when left out. */
   words?: Words;
+
+  /**
+   * The owner the filter of the clients page and of the contacts page
+   * starts on when the address names no owner: a user's id, "me" for the
+   * current user or "none". The person can still choose any owner. Every
+   * owner when left out.
+   */
+  defaultOwner?: string;
 
   /**
    * False for a business that does not bill its clients by the hour: the
@@ -508,13 +528,21 @@ export const OWNER_ME = "me";
 /** The value of ?owner= that lists the clients nobody owns. */
 export const OWNER_NONE = "none";
 
-/* Adds a search, an owner and a page to the parameters of a query. */
-function withNarrowing(params: URLSearchParams, query: string, page: number, owner: string): string {
+/* Adds a search, an owner and a page to the parameters of a query. With
+   namesOwner, an owner of "" is written as "owner=", which a page with a
+   default owner reads as every owner. */
+function withNarrowing(
+  params: URLSearchParams,
+  query: string,
+  page: number,
+  owner: string,
+  namesOwner: boolean,
+): string {
   if (query !== "") {
     params.set("q", query);
   }
 
-  if (owner !== "") {
+  if (owner !== "" || namesOwner) {
     params.set("owner", owner);
   }
 
@@ -533,20 +561,27 @@ function withNarrowing(params: URLSearchParams, query: string, page: number, own
  * clients whose name holds it. With a page after the first, that page. With
  * an owner, a user's id, "me" or "none", only the clients of that owner. It
  * is a relative link, which the browser resolves against the address of
- * the clients page it is on.
+ * the clients page it is on. With namesOwner, an owner of "" is written as
+ * "owner=", which a page with a default owner reads as every owner.
  */
 export function clientsQuery(
   filter: ClientFilter,
   query: string = "",
   page: number = 1,
   owner: string = "",
+  namesOwner: boolean = false,
 ): string {
-  return withNarrowing(new URLSearchParams({ status: filter }), query, page, owner);
+  return withNarrowing(new URLSearchParams({ status: filter }), query, page, owner, namesOwner);
 }
 
-/** The query string of the contacts page, such as "?q=ruiz&owner=me&page=2". */
-export function contactsQuery(query: string = "", page: number = 1, owner: string = ""): string {
-  return withNarrowing(new URLSearchParams(), query, page, owner);
+/** The query string of the contacts page, such as "?q=ruiz&owner=me&page=2". namesOwner is as in clientsQuery. */
+export function contactsQuery(
+  query: string = "",
+  page: number = 1,
+  owner: string = "",
+  namesOwner: boolean = false,
+): string {
+  return withNarrowing(new URLSearchParams(), query, page, owner, namesOwner);
 }
 
 /** The page a ?page= value names, counted from 1. Page 1 when it names none. */

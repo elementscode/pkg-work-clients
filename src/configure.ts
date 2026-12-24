@@ -1,5 +1,13 @@
 import { ForbiddenError } from "@elements/app";
-import { Client, ClientAmounts, ClientSection, Lead, Owner, WorkClientsAction } from "./models";
+import {
+  Client,
+  ClientAmounts,
+  ClientSection,
+  Lead,
+  Owner,
+  WorkClientsAction,
+  WorkClientsRequest,
+} from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.workClients`.
@@ -27,8 +35,16 @@ export interface WorkClientsHooks {
    * for a promise it returns. A page's load function also asks it for
    * ReadAmounts and Manage, and an answer that is not true for either
    * leaves the rates, the amounts or the buttons out of the page.
+   *
+   * `about` is what the request reads or changes. `about.userId` is the
+   * current user, from the currentUserId hook. `about.client` is the stored
+   * client, read by its id, for a request about one client or one of its
+   * contacts, so `about.client.ownerUserId === about.userId` is "their own
+   * client". It is never built from the values the browser sent. It is
+   * null for a request about no stored client: a new client, a list, an
+   * export, an import and createLead.
    */
-  authorize?: (action: WorkClientsAction) => boolean | Promise<boolean>;
+  authorize?: (action: WorkClientsAction, about: WorkClientsRequest) => boolean | Promise<boolean>;
 
   /**
    * What each client owes on invoices and the value of its unbilled work,
@@ -113,24 +129,27 @@ function redirected(name: string): Error {
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
  * ForbiddenError. The hook's promise is waited for, and an error the hook
- * throws is thrown on unchanged.
+ * throws is thrown on unchanged. `client` is the stored client the request
+ * reads or changes, which the caller read by its id, or null for a request
+ * about no stored client. The hook is given it with the current user's id.
  *
  * @server
  * @redirect to=authorizeAsync
  */
-export function authorize(action: WorkClientsAction): void {
+export function authorize(action: WorkClientsAction, client: Client | null = null): void {
   throw redirected("authorize");
 }
 
 /** @server */
-export async function authorizeAsync(action: WorkClientsAction): Promise<void> {
+export async function authorizeAsync(action: WorkClientsAction, client: Client | null = null): Promise<void> {
   if (!hooks.authorize) {
     throw new ForbiddenError(
       "@elements/work-clients: pass an authorize function to workClients.configure() to allow access.",
     );
   }
 
-  const answer: unknown = await hooks.authorize(action);
+  const about: WorkClientsRequest = { userId: await readCurrentUserIdAsync(), client };
+  const answer: unknown = await hooks.authorize(action, about);
 
   if (answer !== true) {
     throw new ForbiddenError();
@@ -143,12 +162,13 @@ export async function authorizeAsync(action: WorkClientsAction): Promise<void> {
  * ReadAmounts action, after its own action was authorized. Only true is
  * yes. It waits for a promise the hook returns, so a hook that answers
  * false later, or rejects later with a ForbiddenError, answers false.
+ * `client` is the stored client the page is about, as authorize() takes it.
  *
  * @server
  */
-export function allowed(action: WorkClientsAction): boolean {
+export function allowed(action: WorkClientsAction, client: Client | null = null): boolean {
   try {
-    authorize(action);
+    authorize(action, client);
 
     return true;
   } catch (err) {
