@@ -332,7 +332,7 @@ function run(state: ImportState): void {
           <Item size="sm" class="work-clients-import-column">
             <ItemContent>
               <ItemTitle>{`Status of a ${data.words.client} whose row names none`}</ItemTitle>
-              <ItemDescription>A row with a status column that is empty, and every row of a file with no such column.</ItemDescription>
+              <ItemDescription>For a row whose status is empty, and for a file with no status column.</ItemDescription>
             </ItemContent>
             <ItemActions>
               <NativeSelect
