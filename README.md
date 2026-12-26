@@ -1,3 +1,5 @@
+![The companies page: each client's city, primary person, owner, status and the day it was added, with search, filters, import and export.](.github/work-clients.png)
+
 # @elements/work-clients
 
 The companies a business works for or sells to, and the people at each
@@ -8,7 +10,13 @@ hourly rate, payment terms, a note and contacts. The package adds five pages:
 the clients, one client, every contact, one contact, and an import from a CSV
 file. Money is an integer number of cents.
 
-Its page: https://elements.dev/packages/@elements/work-clients
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/work-clients
+```
+
+Or tell your agent to add `@elements/work-clients` to your app.
 
 ## Integration
 
